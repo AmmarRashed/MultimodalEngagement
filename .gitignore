@@ -3,3 +3,4 @@
 *.pyc
 configs/data_paths.json
 /data/
+/models/*.pth

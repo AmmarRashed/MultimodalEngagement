@@ -1,10 +1,14 @@
+"""
+These functions are used to pre-process full participation recording (i.e. OBS scene)
+into annotated webcam clips.
+"""
 import os
 
+import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from moviepy.editor import VideoFileClip
 from tqdm.notebook import tqdm
-import numpy as np
-import matplotlib.pyplot as plt
 
 
 def plot_frame(image_array: np.ndarray):
