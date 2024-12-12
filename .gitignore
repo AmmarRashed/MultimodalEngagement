@@ -1,3 +1,5 @@
 *.idea/
 *.ipynb_checkpoints/
 *.pyc
+configs/data_paths.json
+/data/
