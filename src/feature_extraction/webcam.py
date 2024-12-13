@@ -14,7 +14,7 @@ from scipy.spatial import ConvexHull
 from tqdm.notebook import tqdm
 
 from emonet import EmoNet
-from head_pose_model import HeadPoseModel
+from head_pose_sixdrepnet import HeadPoseModel
 
 
 def save_into_file(frames, output_path):
