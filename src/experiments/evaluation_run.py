@@ -1,0 +1,299 @@
+import os
+import shutil
+from argparse import ArgumentParser
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import torch
+import yaml
+from sklearn.metrics import classification_report
+from torch import nn, optim
+from torch.utils.data import DataLoader
+from torch.utils.tensorboard import SummaryWriter
+from tqdm import tqdm
+
+from dataloaders.webcam_features_dataset import WebcamFeaturesDataset
+from models.attentive_sequential_classifier import AttentiveSequentialClassifier
+from models.transformer_classifier import TransformerClassifier
+
+
+def read_arguments_from_yaml(yaml_file):
+    with open(yaml_file, 'r') as file:
+        arguments = yaml.safe_load(file)
+    return arguments
+
+
+class EvaluationRun(object):
+    def __init__(self, configs, estimator_name="Transformer", targets=['engagement'], exp_name=None,
+                 output_path=None,
+                 exp_tag=''):
+        """
+        Args:
+            configs: dictionary
+            estimator_name: name of estimator 'Transformer or AttentiveSequential
+            targets: list of targets to predict
+            exp_name: by Default <estimator_name>_<targets>
+        """
+        self.log_line = dict()
+
+        self.configs = configs
+        self.estimator_name = estimator_name
+        self.targets = targets
+        if exp_name is None:
+            exp_name = f"{estimator_name}_{'_'.join(targets)}"
+        self.exp_name = exp_name
+        self.model_name = f"{self.exp_name}.pth"
+        if output_path is None:
+            output_path = self.model_name
+        self.output_path = output_path
+        if not os.path.isdir(os.path.dirname(output_path)):
+            os.makedirs(os.path.dirname(output_path))
+
+        self.data_splits = pd.read_csv(configs["splits_path"]).astype(str)
+        exp_dir = os.path.join(configs["runs_path"], "/".join([self.exp_name, exp_tag]))
+        if os.path.isdir(exp_dir):
+            shutil.rmtree(exp_dir)
+        self.writer = SummaryWriter(exp_dir)
+        self.data_splits = pd.read_csv(configs["splits_path"]).astype(str)
+
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.n_estimators = self.configs.get('n_estimators', 1)
+        self.log_text('device', str(self.device))
+
+    def run(self):
+        self.load_data()
+        self.define_model()
+        self.training_setup()
+        train_losses, validation_losses = self.training_loop()
+        self.plot_losses(train_losses, validation_losses)
+        self.evaluate()
+
+    def load_data(self):
+        self.train_dataset = self.load_dataset("train", aug=self.configs['augmentations'])
+        self.validation_dataset = self.load_dataset("validation")
+        self.test_dataset = self.load_dataset("test")
+        self.class_weights = self.train_dataset.get_class_weights()
+        self.log_text("Class Weights", str(self.class_weights))
+
+        mean, std = self.train_dataset.compute_features_mean_std()
+        self.train_dataset.set_scaler(mean, std)
+        self.validation_dataset.set_scaler(mean, std)
+        self.test_dataset.set_scaler(mean, std)
+
+        n_train = len(self.train_dataset)
+        n_validation = len(self.validation_dataset)
+        n_test = len(self.test_dataset)
+        total = n_train + n_validation + n_test
+
+        self.log_text("DataSize/Train", f"{n_train} ({round(n_train / total * 100, 2)}%)")
+        self.log_text("DataSize/Validation", f"{n_validation} ({round(n_validation / total * 100, 2)}%)")
+        self.log_text("DataSize/Test", f"{n_test} ({round(n_test / total * 100, 2)}%)")
+
+        batch_size = self.configs["batch_size"]
+        self.train_dataloader = DataLoader(self.train_dataset, batch_size=batch_size, shuffle=True)
+        self.validation_dataloader = DataLoader(self.validation_dataset, batch_size=batch_size, shuffle=True)
+        self.test_dataloader = DataLoader(self.test_dataset, batch_size=batch_size, shuffle=True)
+
+        for x, y in self.test_dataloader:
+            self.input_size = x.size(-1)
+            self.num_targets = y.size(-1)
+            break
+
+        self.output_size = self.train_dataset.num_classes  # Number of classes
+        self.log_text("Input size", str(self.input_size))
+
+    def log_text(self, tag, text):
+        self.log_line.setdefault(tag, 0)
+        self.writer.add_text(tag, str(text), self.log_line.get(tag))
+        self.writer.flush()
+        self.log_line[tag] += 1
+
+    def load_dataset(self, split, aug=None):
+        kwargs = dict(root_dir=self.configs['root'],
+                      label_mapper=self.configs['labels_mapper'],
+                      sampling_rate=self.configs['sampling_rate'],
+                      max_frames=self.configs['max_frames'],
+                      selected_features=self.configs['selected_features'],
+                      targets=self.targets)
+        if self.configs['split_by'] == "participant":
+            kwargs["selected_participants"] = set(
+                self.data_splits[self.data_splits.Split == split].ParticipantId.astype(str))
+        else:
+            kwargs["selected_sessions"] = set(
+                self.data_splits[self.data_splits.Split == split].SessionId.astype(str))
+        dataset = WebcamFeaturesDataset(**kwargs)
+        dataset.set_mirrored_data_dir(self.configs.get('mirrored_root'))
+        if aug is not None:
+            dataset.augment_data(aug)
+        return dataset
+
+    def define_model(self):
+        model_kwargs = dict(input_size=self.input_size,
+                            hidden_size=self.configs['hidden_size'],
+                            output_size=self.output_size,
+                            num_targets=self.num_targets,
+                            dropout=self.configs["dropout"],
+                            num_layers=self.configs["num_layers"])
+        if self.estimator_name == "Transformer":
+            estimator = TransformerClassifier(nheads=1, **model_kwargs)
+        elif self.estimator_name == "AttentiveSequential":
+            estimator = AttentiveSequentialClassifier(**model_kwargs)
+
+        if self.n_estimators == 1:
+            self.model = estimator
+        else:
+            # TODO
+            # self.model = SameModelVotingEnsemble()
+            raise NotImplementedError
+
+        self.model.to(self.device)
+
+    def training_setup(self):
+        self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
+                           for cw in self.class_weights]
+
+        if self.n_estimators > 1:
+            self.model.set_optimizer(optim.Adam, lr=self.configs["lr"], weight_decay=self.configs["decay"])
+            self.model.set_criterion(self.criterions)
+        else:
+            self.optimizer = optim.Adam(self.model.parameters(), lr=self.configs["lr"],
+                                        weight_decay=self.configs["decay"])
+
+    def ensemble_train_epoch(self):
+        # TODO
+        raise NotImplementedError
+
+    def train_epoch(self):
+        self.model.train()
+        total_loss = 0
+        for inputs, labels in tqdm(self.train_dataloader, desc="Training", leave=False):
+            x, y = inputs.to(self.device), labels.to(self.device)
+            self.optimizer.zero_grad()
+            # Forward pass
+            loss = self.forward(x, y)
+            # Backward pass
+            loss.backward()
+            total_loss += loss.item()
+            # clipping gradients
+            # nn.utils.clip_grad_norm_(model.parameters(), 6.0)
+            # optimization
+            self.optimizer.step()
+        return total_loss / len(self.train_dataloader)
+
+    def validate_ensemble(self):
+        # TODO
+        raise NotImplementedError
+
+    def forward(self, x, y):
+        output = self.model(x)
+        loss = 0
+        for i, yhat in enumerate(output):
+            index = y[:, i] != -1
+            y_true = y[index, i]
+            y_pred = yhat[index]
+            loss += self.criterions[i](y_pred, y_true)
+        loss /= len(output)
+        return loss
+
+    def validate(self, dataloader=None):
+        if dataloader is None:
+            dataloader = self.validation_dataloader
+        self.model.eval()
+        total_loss = 0
+        with torch.no_grad():
+            for inputs, labels in tqdm(dataloader, desc="Validation", leave=False):
+                x, y = inputs.to(self.device), labels.to(self.device)
+                # Forward pass
+                loss = self.forward(x, y)
+                total_loss += loss.item()
+
+        return total_loss / len(dataloader)
+
+    # TODO
+    def ensemble_training_loop(self):
+        raise NotImplementedError
+
+    def training_loop(self):
+        num_epochs = self.configs.get('epochs', 100)
+        best_validation_loss = self.validate()
+        max_patience = self.configs.get('patience', 10)
+        patience = max_patience
+        best_epoch = -1
+        torch.save(self.model.state_dict(), self.output_path + '.pth')
+        losses = {best_epoch: (self.validate(self.train_dataloader), best_validation_loss)}
+
+        train_losses = list()
+        validation_losses = list()
+        for epoch in tqdm(range(1, num_epochs + 1), desc="Epoch"):
+            train_loss = self.train_epoch()
+            train_losses.append(train_loss)
+            validation_loss = self.validate()
+            self.writer.add_scalars(f"Loss", {"train": train_loss, "validation": validation_loss}, epoch)
+            validation_losses.append(validation_loss)
+            self.writer.flush()
+            if validation_loss < best_validation_loss:
+                best_validation_loss = validation_loss
+                best_epoch = epoch
+                losses[epoch] = (train_loss, validation_loss)
+                patience = max_patience
+                torch.save(self.model.state_dict(), self.output_path + '.pth')
+            else:
+                patience -= 1
+            if patience == 0:
+                break
+        train_loss, validation_loss = losses[best_epoch]
+        self.log_text('BestEpoch/Epoch', best_epoch)
+        self.log_text('BestEpoch/TrainLoss', train_loss)
+        self.log_text('BestEpoch/ValidationLoss', validation_loss)
+
+        return train_losses, validation_losses
+
+    def plot_losses(self, train_losses, validation_losses):
+        fig = plt.figure()
+        plt.plot(train_losses, label="Train")
+        plt.plot(validation_losses, label="Validation")
+        plt.legend()
+        self.writer.add_figure("Loss", fig, 0)
+
+    def evaluate(self, test_dataloader=None):
+        if test_dataloader is None:
+            test_dataloader = self.test_dataloader
+        state_dict = torch.load(self.output_path + '.pth')
+        self.model.load_state_dict(state_dict, strict=True)
+
+        self.model.eval()
+        result = {target: {'y_pred': [], 'y_true': []} for target in self.targets}
+        with torch.no_grad():
+            for inputs, labels in tqdm(test_dataloader, desc="Test", leave=False):
+                inputs = inputs.to(self.device)
+                labels = labels.to(self.device)
+                outputs = self.model(inputs)
+                for i, (target, yhat) in enumerate(zip(self.targets, outputs)):
+                    y_true = labels.cpu().numpy()[:, i]
+                    index = y_true != -1
+                    y_pred = yhat[index].argmax(dim=1).cpu().numpy().astype(int)
+                    y_true = y_true[index]
+
+                    result[target]['y_pred'].extend(y_pred)
+                    result[target]['y_true'].extend(y_true)
+
+        for t in self.targets:
+            y_true = result[t]["y_true"]
+            y_pred = result[t]["y_pred"]
+            clf_report = pd.DataFrame(classification_report(y_true, y_pred, output_dict=True))
+            result[t]["report"] = clf_report
+            clf_report.to_csv(f"{self.output_path}_{t}.csv")
+            self.log_text(f'clf_report/{t}', clf_report.to_markdown())
+
+
+if __name__ == "__main__":
+    configs = read_arguments_from_yaml("common_configs.yml")
+    parser = ArgumentParser()
+    parser.add_argument('-m', '--model', default='Transformer')
+    parser.add_argument('-n', '--targets', nargs='+', default=['engagement'])
+
+    args = parser.parse_args()
+
+    experiment = EvaluationRun(configs, estimator_name=args.model, targets=args.targets)
+    print(f"Running experiment: {experiment.exp_name}")
+    experiment.run()

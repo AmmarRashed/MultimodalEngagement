@@ -6,7 +6,7 @@ from typing import Union
 import numpy as np
 import torch
 
-from features_dataset import FeaturesDataset
+from dataloaders.features_dataset import FeaturesDataset
 
 
 class WebcamFeaturesDataset(FeaturesDataset):
@@ -182,7 +182,7 @@ class WebcamFeaturesDataset(FeaturesDataset):
                 if f.startswith('.'):
                     continue
                 result = self.parse_path(os.path.join(folder, f))
-                if result is None:
+                if result is None or result[1][0] is None:
                     continue
                 if self.valid_x(result[0]):
                     data.append(result)

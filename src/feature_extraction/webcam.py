@@ -13,8 +13,8 @@ from moviepy.video.io.VideoFileClip import VideoFileClip
 from scipy.spatial import ConvexHull
 from tqdm.notebook import tqdm
 
-from emonet import EmoNet
-from head_pose_sixdrepnet import HeadPoseModel
+from feature_extraction.emonet import EmoNet
+from feature_extraction.head_pose_sixdrepnet import HeadPoseModel
 
 
 def save_into_file(frames, output_path):

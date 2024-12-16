@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from data_processing.utils import Paths
+from utils import Paths
 
 """
 Ensure that you include src/ in sys.path ```sys.path.append("<path to src>")```

@@ -6,7 +6,7 @@ from typing import List
 from joblib import Parallel, delayed
 from tqdm import tqdm
 
-from data_processing.utils import Paths
+from utils import Paths
 
 """
 Ensure that you include src/ in sys.path ```sys.path.append("<path to src>")```
