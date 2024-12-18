@@ -26,7 +26,9 @@ def read_arguments_from_yaml(yaml_file):
 class EvaluationRun(object):
     def __init__(self, configs, estimator_name="Transformer", targets=['engagement'], exp_name=None,
                  output_path=None,
-                 exp_tag=''):
+                 exp_tag='',
+                 verbose=True
+                 ):
         """
         Args:
             configs: dictionary
@@ -34,6 +36,7 @@ class EvaluationRun(object):
             targets: list of targets to predict
             exp_name: by Default <estimator_name>_<targets>
         """
+        self.verbose = verbose
         self.log_line = dict()
 
         self.configs = configs
@@ -66,6 +69,7 @@ class EvaluationRun(object):
         self.training_setup()
         train_losses, validation_losses = self.training_loop()
         self.plot_losses(train_losses, validation_losses)
+        self.evaluate(test_dataloader=self.validation_dataloader, suffix="_val")
         self.evaluate()
 
     def load_data(self):
@@ -99,7 +103,8 @@ class EvaluationRun(object):
             self.num_targets = y.size(-1)
             break
 
-        self.output_size = self.train_dataset.num_classes  # Number of classes
+        # self.output_size = self.train_dataset.num_classes  # Number of classes
+        self.output_size = 1
         self.log_text("Input size", str(self.input_size))
 
     def log_text(self, tag, text):
@@ -133,9 +138,11 @@ class EvaluationRun(object):
                             output_size=self.output_size,
                             num_targets=self.num_targets,
                             dropout=self.configs["dropout"],
-                            num_layers=self.configs["num_layers"])
+                            num_layers=self.configs["num_layers"],
+                            project_to=self.configs.get("project_to", None)
+                            )
         if self.estimator_name == "Transformer":
-            estimator = TransformerClassifier(nheads=1, **model_kwargs)
+            estimator = TransformerClassifier(nheads=self.configs.get("nheads", 1), **model_kwargs)
         elif self.estimator_name == "AttentiveSequential":
             estimator = AttentiveSequentialClassifier(**model_kwargs)
 
@@ -149,9 +156,17 @@ class EvaluationRun(object):
         self.model.to(self.device)
 
     def training_setup(self):
-        self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
-                           for cw in self.class_weights]
-
+        # self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
+        #                    for cw in self.class_weights]
+        if self.output_size == 1:
+            self.criterions = [
+                nn.BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
+                for cw in self.class_weights]
+        else:
+            self.criterions = [
+                nn.BCEWithLogitsLoss(pos_weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
+                for cw in self.class_weights]
+        # print(f"Pos Weight is: {self.class_weights[0][1] / self.class_weights[0][0]}")
         if self.n_estimators > 1:
             self.model.set_optimizer(optim.Adam, lr=self.configs["lr"], weight_decay=self.configs["decay"])
             self.model.set_criterion(self.criterions)
@@ -166,7 +181,8 @@ class EvaluationRun(object):
     def train_epoch(self):
         self.model.train()
         total_loss = 0
-        for inputs, labels in tqdm(self.train_dataloader, desc="Training", leave=False):
+        for inputs, labels in (
+                tqdm(self.train_dataloader, desc="Training", leave=False) if self.verbose else self.train_dataloader):
             x, y = inputs.to(self.device), labels.to(self.device)
             self.optimizer.zero_grad()
             # Forward pass
@@ -191,6 +207,9 @@ class EvaluationRun(object):
             index = y[:, i] != -1
             y_true = y[index, i]
             y_pred = yhat[index]
+            if self.output_size == 1:
+                y_pred = y_pred.squeeze()
+                y_true = y_true.to(torch.float32)
             loss += self.criterions[i](y_pred, y_true)
         loss /= len(output)
         return loss
@@ -201,7 +220,7 @@ class EvaluationRun(object):
         self.model.eval()
         total_loss = 0
         with torch.no_grad():
-            for inputs, labels in tqdm(dataloader, desc="Validation", leave=False):
+            for inputs, labels in (tqdm(dataloader, desc="Validation", leave=False) if self.verbose else dataloader):
                 x, y = inputs.to(self.device), labels.to(self.device)
                 # Forward pass
                 loss = self.forward(x, y)
@@ -224,7 +243,7 @@ class EvaluationRun(object):
 
         train_losses = list()
         validation_losses = list()
-        for epoch in tqdm(range(1, num_epochs + 1), desc="Epoch"):
+        for epoch in (tqdm(range(1, num_epochs + 1), desc="Epoch") if self.verbose else range(1, num_epochs + 1)):
             train_loss = self.train_epoch()
             train_losses.append(train_loss)
             validation_loss = self.validate()
@@ -255,7 +274,7 @@ class EvaluationRun(object):
         plt.legend()
         self.writer.add_figure("Loss", fig, 0)
 
-    def evaluate(self, test_dataloader=None):
+    def evaluate(self, test_dataloader=None, suffix=""):
         if test_dataloader is None:
             test_dataloader = self.test_dataloader
         state_dict = torch.load(self.output_path + '.pth')
@@ -264,14 +283,19 @@ class EvaluationRun(object):
         self.model.eval()
         result = {target: {'y_pred': [], 'y_true': []} for target in self.targets}
         with torch.no_grad():
-            for inputs, labels in tqdm(test_dataloader, desc="Test", leave=False):
+            for inputs, labels in (
+                    tqdm(test_dataloader, desc="Test", leave=False) if self.verbose else test_dataloader):
                 inputs = inputs.to(self.device)
                 labels = labels.to(self.device)
                 outputs = self.model(inputs)
                 for i, (target, yhat) in enumerate(zip(self.targets, outputs)):
                     y_true = labels.cpu().numpy()[:, i]
                     index = y_true != -1
-                    y_pred = yhat[index].argmax(dim=1).cpu().numpy().astype(int)
+                    if self.output_size == 1:
+                        y_pred_prob = torch.sigmoid(yhat[index])
+                        y_pred = (y_pred_prob > 0.5).cpu().numpy().astype(int)
+                    else:
+                        y_pred = yhat[index].argmax(dim=1).cpu().numpy().astype(int)
                     y_true = y_true[index]
 
                     result[target]['y_pred'].extend(y_pred)
@@ -280,9 +304,9 @@ class EvaluationRun(object):
         for t in self.targets:
             y_true = result[t]["y_true"]
             y_pred = result[t]["y_pred"]
-            clf_report = pd.DataFrame(classification_report(y_true, y_pred, output_dict=True))
+            clf_report = pd.DataFrame(classification_report(y_true, y_pred, output_dict=True)).fillna(0)
             result[t]["report"] = clf_report
-            clf_report.to_csv(f"{self.output_path}_{t}.csv")
+            clf_report.to_csv(f"{self.output_path}_{t}{suffix}.csv", index=True, index_label="metric")
             self.log_text(f'clf_report/{t}', clf_report.to_markdown())
 
 

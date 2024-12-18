@@ -5,3 +5,4 @@ configs/*.json
 configs/*.yml
 /data/
 /models/*.pth
+results/optimization

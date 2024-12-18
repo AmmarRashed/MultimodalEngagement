@@ -172,7 +172,7 @@ def create_holdout_splits(
         return [{
             'train': train_participants,
             'validation': val_participants,
-            'holdout': holdout_participants
+            'test': holdout_participants
         }]
     else:
         # Calculate number of folds based on validation size
@@ -305,6 +305,7 @@ if __name__ == '__main__':
     --mode normal \
     --test_size 5 \
     --val_size 5 \
+    --min_videos_per_class 3 \
     --random_state 42
     
     python split_data.py \

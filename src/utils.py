@@ -38,13 +38,13 @@ def combine_avg_std_tables_latex(avg_df, std_df, stack=False):
     return new_df
 
 
-def show_results(root, combine=True, stack=False):
+def show_results(root, combine=True, stack=False, suffix=""):
     """
     Go over result tables in an experiments results root, and displays them in a jupyter notebook
     """
     results = pd.concat([
-        pd.read_csv(os.path.join(root, f)).rename(columns={"Unnamed: 0": "metric"})
-        for f in os.listdir(root) if f.endswith('.csv')
+        pd.read_csv(os.path.join(root, f))
+        for f in os.listdir(root) if f.endswith(f'{suffix}.csv')
     ])
     # Average Results
     mean = results.groupby("metric").mean().loc[["precision", "recall", "f1-score", "support"], :]

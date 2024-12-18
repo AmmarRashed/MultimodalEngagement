@@ -1,0 +1,174 @@
+# optimize_hyperparams.py
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+from typing import Dict, Optional
+
+import optuna
+import pandas as pd
+import yaml
+
+
+def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
+    """Suggest hyperparameters for this trial."""
+    params = {'lr': trial.suggest_float('lr', 1e-5, 1e-3, log=True),
+              'decay': trial.suggest_float('decay', 1e-5, 1e-2, log=True),
+              'batch_size': trial.suggest_categorical('batch_size', [32, 64, 128]),
+              'nheads': trial.suggest_categorical('nheads', [1, 2, 4]),
+              'project_to': trial.suggest_categorical('project_to', [32, 64, 128]),
+              'hidden_size': trial.suggest_categorical('hidden_size', [16, 32, 64, 128]),
+              'num_layers': trial.suggest_int('num_layers', 1, 3),
+              'dropout': trial.suggest_float('dropout', 0.1, 0.5),
+              'augmentations': [
+                  ["mirror", trial.suggest_categorical('mirror_augmentation', [True, False])],
+                  ["shift", trial.suggest_categorical('shift_augmentation', [True, False])]
+              ]}
+
+    return params
+
+
+def create_trial_config(base_config: Dict, trial_params: Dict, trial_dir: Path) -> Path:
+    """Create a new config file for this trial."""
+    trial_config = base_config.copy()
+    trial_config.update(trial_params)
+
+    config_path = trial_dir / "config.yml"
+    with open(config_path, 'w') as f:
+        yaml.dump(trial_config, f)
+
+    return config_path
+
+
+def run_fold_training(trial_dir: Path, splits_dir: Path, paths_config: Path) -> float:
+    """Run training on all folds using GNU parallel."""
+    # Create models and runs directories in trial folder
+    trial_models_dir = trial_dir / "models"
+    trial_runs_dir = trial_dir / "runs"
+    trial_models_dir.mkdir(exist_ok=True)
+    trial_runs_dir.mkdir(exist_ok=True)
+
+    # Temporarily modify paths for this trial
+    with open(paths_config) as f:
+        paths_dict = json.load(f)
+
+    # Create temporary paths config for this trial
+    trial_paths_config = trial_dir / "paths.json"
+    paths_dict["TrainedModels"] = str(trial_models_dir)
+    paths_dict["RunsPath"] = str(trial_runs_dir)
+
+    with open(trial_paths_config, 'w') as f:
+        json.dump(paths_dict, f)
+
+    # Create bash command using the trial-specific paths config
+    cmd = f"""
+    NUM_FOLDS=$(ls "{splits_dir}"/*.csv | wc -l)
+    NUM_CORES=$(nproc)
+    NUM_JOBS=$(( NUM_FOLDS < 10 ? NUM_FOLDS : 10 ))
+    NUM_JOBS=$(( NUM_JOBS < NUM_CORES ? NUM_JOBS : NUM_CORES ))
+    seq 0 $((NUM_FOLDS-1)) | parallel -j $NUM_JOBS python train_fold.py {{}} \
+        --paths-config {trial_paths_config} \
+        --training-config {trial_dir}/config.yml \
+        --splits-dir {splits_dir}
+    """
+
+    # Run the command
+    process = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if process.returncode != 0:
+        print(f"Warning: Some folds may have failed. stderr: {process.stderr}")
+
+    # Check if we have any results at all
+    result_files = list(trial_models_dir.glob("*val.csv"))
+    if not result_files:
+        raise RuntimeError("No validation results found")
+
+    # Load and aggregate results
+    results_df = pd.concat([
+        pd.read_csv(f) for f in trial_models_dir.glob("*val.csv")
+    ])
+    # Calculate mean macro F1 score
+    macro_f1 = results_df[results_df['metric'] == 'f1-score']['macro avg'].mean()
+    return macro_f1
+
+
+def objective(trial: optuna.Trial, base_config: Dict, splits_dir: Path, paths_config: Path, output_dir: Path) -> \
+        Optional[float]:
+    """Optuna objective function."""
+    # Create trial directory
+    trial_dir = output_dir / f"trial_{trial.number}"
+    trial_dir.mkdir(parents=True, exist_ok=True)
+
+    # Get hyperparameters for this trial
+    trial_params = suggest_hyperparameters(trial)
+
+    # Create config file for this trial
+    create_trial_config(base_config, trial_params, trial_dir)
+
+    # Run training
+    try:
+        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config)
+        return macro_f1
+    except Exception as e:
+        print(optuna.exceptions.TrialPruned(f"Trial failed due to: {type(e)}: {str(e)}"))
+        return
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-config", type=Path, required=True)
+    parser.add_argument("--paths-config", type=Path, required=True)
+    parser.add_argument("--splits-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--n-trials", type=int, default=50)
+    args = parser.parse_args()
+
+    # Load base configuration
+    with open(args.base_config) as f:
+        base_config = yaml.safe_load(f)
+
+    # Create study
+    study = optuna.create_study(
+        study_name="webcam_engagement_classifier",
+        direction="maximize",
+        storage=f"sqlite:///{args.output_dir}/optuna.db",
+        load_if_exists=True
+    )
+
+    # Run optimization with progress tracking
+    study.optimize(
+        lambda trial: objective(
+            trial,
+            base_config,
+            args.splits_dir,
+            args.paths_config,
+            args.output_dir
+        ),
+        n_trials=args.n_trials,
+        show_progress_bar=True  # This shows a progress bar for each trial
+    )
+
+    # Print final results
+    print("\nOptimization finished!")
+    print(f"Best macro F1: {study.best_value:.4f}")
+    print("Best hyperparameters:")
+    for key, value in study.best_params.items():
+        print(f"    {key}: {value}")
+
+    # Save best parameters
+    with open(args.output_dir / "best_params.yml", 'w') as f:
+        yaml.dump(study.best_params, f)
+
+
+if __name__ == "__main__":
+    """
+    Example usage:
+    
+    python optimize_hyperparams.py \
+    --base-config ../configs/training_configs.yml \
+    --paths-config ../configs/paths.json \
+    --splits-dir ../configs/splits/all_data \
+    --output-dir ../results/optimization/webcam \
+    --n-trials 50
+    """
+    main()
