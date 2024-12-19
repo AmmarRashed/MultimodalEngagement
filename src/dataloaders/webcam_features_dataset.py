@@ -13,7 +13,7 @@ class WebcamFeaturesDataset(FeaturesDataset):
     datasets = None  # placeholder for combining multiple modalities
 
     def __init__(self, root_dir, selected_participants=None, selected_sessions=None,
-                 max_frames=600, sampling_rate: Union[dict, int] = 3,
+                 max_frames=None, sampling_rate: Union[dict, int] = 3,
                  label_mapper=None,
                  selected_features=["expression", "OpenFace_pose", "OpenFace_gaze", "OpenFace_blink"],
                  scale_by=(0, 1), targets=["engagement"],
@@ -52,11 +52,28 @@ class WebcamFeaturesDataset(FeaturesDataset):
         self.targets = targets
         self.unablated_feature_indices = unablated_feature_indices
         super(WebcamFeaturesDataset, self).__init__(root_dir)
+
+        if max_frames is None:
+            print("Max Frames not specified")
+            max_frames = self._infer_max_frames()
+        self.max_frames = max_frames
+
         self.labels = self.get_all_labels()
         if self.label_mapper is not None:
             self.num_classes = len(set(self.label_mapper.values()))
         else:
             self.num_classes = len(set([l[0] for l in self.labels if l is not None]))
+
+    def _infer_max_frames(self):
+        max_len = 0
+        for path, _, _ in self.data:
+            if not self.valid_x(path):
+                continue
+            file = np.load(path)
+            for f in self.selected_features:
+                feature_len = len(file[f][::self.sampling_rate[f]])
+                max_len = max(max_len, feature_len)
+        return max_len
 
     def set_scaler(self, mean, std):
         self.scale_by = (mean, std)

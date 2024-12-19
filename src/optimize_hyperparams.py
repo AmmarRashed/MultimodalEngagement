@@ -17,7 +17,7 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
               'decay': trial.suggest_float('decay', 1e-5, 1e-2, log=True),
               'batch_size': trial.suggest_categorical('batch_size', [64, 128]),
               'nheads': trial.suggest_categorical('nheads', [1, 2, 4]),
-              'project_to': trial.suggest_categorical('project_to', [64, 128, 256]),
+              'project_to': trial.suggest_categorical('project_to', [32, 64, 128]),
               'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
               'num_layers': trial.suggest_int('num_layers', 1, 3),
               'dropout': trial.suggest_float('dropout', 0., 0.9),
@@ -106,7 +106,7 @@ def objective(trial: optuna.Trial, base_config: Dict, splits_dir: Path, paths_co
 
     # Run training
     try:
-        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=4)
+        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=3)
         return macro_f1
     except Exception as e:
         print(optuna.exceptions.TrialPruned(f"Trial failed due to: {type(e)}: {str(e)}"))
@@ -119,7 +119,7 @@ def main():
     parser.add_argument("--paths-config", type=Path, required=True)
     parser.add_argument("--splits-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--n-trials", type=int, default=50)
+    parser.add_argument("--n-trials", type=int, default=42)
     args = parser.parse_args()
 
     # Load base configuration

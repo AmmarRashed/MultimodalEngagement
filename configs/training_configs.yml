@@ -1,15 +1,15 @@
 lr: 0.00005
 decay: 0.001
 patience: 10
-batch_size: 64
-project_to: 64
+batch_size: 128
+project_to: 128
 epochs: 100
-hidden_size: 32
-num_layers: 1
+hidden_size: 128
+num_layers: 3
 dropout: 0.3
-nheads: 2
+nheads: 4
 sampling_rate: 3
-max_frames: 600
+max_frames: 800
 split_by: 'participant'
 selected_features:
   - "valence_arousal"
