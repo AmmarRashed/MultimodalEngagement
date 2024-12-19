@@ -171,6 +171,88 @@ class DatasetAnalyzer:
         plt.tight_layout()
         return fig
 
+    def analyze_fold_splits(self) -> Dict[str, pd.DataFrame]:
+        """Analyze class distribution for each split in each fold."""
+        fold_stats = defaultdict(list)
+
+        for fold, split_df in self.splits.items():
+            for split_type in split_df['Split'].unique():
+                participants = split_df[split_df['Split'] == split_type]['ParticipantId']
+                split_data = self.data_df[self.data_df['ParticipantId'].isin(participants)]
+
+                stats = {
+                    'Fold': fold,
+                    'Split': split_type,
+                    'Total': len(split_data),
+                    'Class_0': sum(split_data['Label'] == 0),
+                    'Class_1': sum(split_data['Label'] == 1),
+                    'Class_0_Ratio': sum(split_data['Label'] == 0) / len(split_data),
+                    'Class_1_Ratio': sum(split_data['Label'] == 1) / len(split_data)
+                }
+                fold_stats['detailed'].append(stats)
+
+        detailed_df = pd.DataFrame(fold_stats['detailed'])
+
+        # Calculate descriptive statistics for each metric grouped by split type
+        metrics = ['Total', 'Class_0', 'Class_1', 'Class_0_Ratio', 'Class_1_Ratio']
+        summary_stats = []
+
+        for split_type in detailed_df['Split'].unique():
+            split_data = detailed_df[detailed_df['Split'] == split_type]
+            for metric in metrics:
+                stats = split_data[metric].describe()
+                summary_stats.append({
+                    'Split': split_type,
+                    'Metric': metric,
+                    'Count': stats['count'],
+                    'Mean': stats['mean'],
+                    'Std': stats['std'],
+                    'Min': stats['min'],
+                    '25%': stats['25%'],
+                    'Median': stats['50%'],
+                    '75%': stats['75%'],
+                    'Max': stats['max']
+                })
+
+        summary_df = pd.DataFrame(summary_stats)
+        summary_df = summary_df.round(3)
+
+        return {'detailed': detailed_df, 'summary': summary_df}
+
+    def visualize_fold_splits(self) -> plt.Figure:
+        """Create visualization of class distribution across folds and splits."""
+        stats = self.analyze_fold_splits()['detailed']
+
+        fig = plt.figure(figsize=(15, 10))
+        gs = fig.add_gridspec(2, 2)
+
+        # Sample counts boxplot
+        ax1 = fig.add_subplot(gs[0, :])
+        stats_melted = pd.melt(stats,
+                               id_vars=['Fold', 'Split'],
+                               value_vars=['Class_0', 'Class_1'],
+                               var_name='Class', value_name='Count')
+        sns.boxplot(data=stats_melted, x='Split', y='Count', hue='Class', ax=ax1)
+        ax1.set_title('Sample Counts per Class Across Splits')
+
+        # Class ratios boxplot
+        ax2 = fig.add_subplot(gs[1, 0])
+        sns.boxplot(data=stats, x='Split', y='Class_0_Ratio', ax=ax2)
+        sns.stripplot(data=stats, x='Split', y='Class_0_Ratio',
+                      color='red', alpha=0.3, size=4, ax=ax2)
+        ax2.set_title('Class 0 Ratio Distribution')
+        ax2.set_ylabel('Class 0 Ratio')
+
+        ax3 = fig.add_subplot(gs[1, 1])
+        sns.boxplot(data=stats, x='Split', y='Class_1_Ratio', ax=ax3)
+        sns.stripplot(data=stats, x='Split', y='Class_1_Ratio',
+                      color='red', alpha=0.3, size=4, ax=ax3)
+        ax3.set_title('Class 1 Ratio Distribution')
+        ax3.set_ylabel('Class 1 Ratio')
+
+        plt.tight_layout()
+        return fig
+
     def generate_summary_report(self) -> str:
         """Generate a text summary of key statistics."""
         overall_stats = self.overall_statistics().iloc[0]
@@ -204,7 +286,6 @@ class DatasetAnalyzer:
             ])
 
         return "\n".join(report)
-
 
 def plot_with_error_bars(data: pd.DataFrame, x_col: str, y_col: str,
                          title: str) -> plt.Figure:

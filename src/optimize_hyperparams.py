@@ -106,7 +106,7 @@ def objective(trial: optuna.Trial, base_config: Dict, splits_dir: Path, paths_co
 
     # Run training
     try:
-        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=2)
+        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=4)
         return macro_f1
     except Exception as e:
         print(optuna.exceptions.TrialPruned(f"Trial failed due to: {type(e)}: {str(e)}"))

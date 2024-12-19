@@ -2,7 +2,7 @@
 *.ipynb_checkpoints/
 *.pyc
 configs/*.json
-configs/*.yml
+configs/openface_config.yml
 /data/
 /models/*.pth
 results/optimization
