@@ -1,2 +1,2 @@
-python split_data.py     --root_dir ../../data/Features/     --output_dir ../../configs/splits/all_data/     --mode normal     --test_size 5      --val_size 4     --random_state 42 --min_videos_per_class 3
-python split_data.py     --root_dir ../../data/Features/     --output_dir ../../configs/splits/human_judges/     --mode holdout_cv     --val_size 4     --random_state 42 --min_videos_per_class 3 --holdout_participants 514 521 297 138 314
+python split_data.py     --root_dir ../../data/Features/     --output_dir ../../configs/splits/all_data/     --mode all_data     --k 5     --random_state 42 --min_videos_per_class 3
+python split_data.py     --root_dir ../../data/Features/     --output_dir ../../configs/splits/human_judges/     --mode holdout     --k 5     --random_state 42 --min_videos_per_class 3 --holdout_participants 514 521 297 138 314

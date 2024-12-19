@@ -15,12 +15,12 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
     """Suggest hyperparameters for this trial."""
     params = {'lr': trial.suggest_float('lr', 1e-5, 1e-3, log=True),
               'decay': trial.suggest_float('decay', 1e-5, 1e-2, log=True),
-              'batch_size': trial.suggest_categorical('batch_size', [32, 64, 128]),
+              'batch_size': trial.suggest_categorical('batch_size', [64, 128]),
               'nheads': trial.suggest_categorical('nheads', [1, 2, 4]),
-              'project_to': trial.suggest_categorical('project_to', [32, 64, 128]),
-              'hidden_size': trial.suggest_categorical('hidden_size', [16, 32, 64, 128]),
+              'project_to': trial.suggest_categorical('project_to', [64, 128, 256]),
+              'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
               'num_layers': trial.suggest_int('num_layers', 1, 3),
-              'dropout': trial.suggest_float('dropout', 0.1, 0.5),
+              'dropout': trial.suggest_float('dropout', 0., 0.9),
               'augmentations': [
                   ["mirror", trial.suggest_categorical('mirror_augmentation', [True, False])],
                   ["shift", trial.suggest_categorical('shift_augmentation', [True, False])]
@@ -41,7 +41,8 @@ def create_trial_config(base_config: Dict, trial_params: Dict, trial_dir: Path) 
     return config_path
 
 
-def run_fold_training(trial_dir: Path, splits_dir: Path, paths_config: Path) -> float:
+def run_fold_training(trial_dir: Path, splits_dir: Path, paths_config: Path,
+                      num_jobs: int) -> float:
     """Run training on all folds using GNU parallel."""
     # Create models and runs directories in trial folder
     trial_models_dir = trial_dir / "models"
@@ -65,8 +66,7 @@ def run_fold_training(trial_dir: Path, splits_dir: Path, paths_config: Path) -> 
     cmd = f"""
     NUM_FOLDS=$(ls "{splits_dir}"/*.csv | wc -l)
     NUM_CORES=$(nproc)
-    NUM_JOBS=$(( NUM_FOLDS < 10 ? NUM_FOLDS : 10 ))
-    NUM_JOBS=$(( NUM_JOBS < NUM_CORES ? NUM_JOBS : NUM_CORES ))
+    NUM_JOBS=$(( {num_jobs} < NUM_CORES ? {num_jobs} : NUM_CORES ))
     seq 0 $((NUM_FOLDS-1)) | parallel -j $NUM_JOBS python train_fold.py {{}} \
         --paths-config {trial_paths_config} \
         --training-config {trial_dir}/config.yml \
@@ -101,13 +101,12 @@ def objective(trial: optuna.Trial, base_config: Dict, splits_dir: Path, paths_co
 
     # Get hyperparameters for this trial
     trial_params = suggest_hyperparameters(trial)
-
     # Create config file for this trial
     create_trial_config(base_config, trial_params, trial_dir)
 
     # Run training
     try:
-        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config)
+        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=2)
         return macro_f1
     except Exception as e:
         print(optuna.exceptions.TrialPruned(f"Trial failed due to: {type(e)}: {str(e)}"))
