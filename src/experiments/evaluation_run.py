@@ -8,13 +8,14 @@ import torch
 import yaml
 from sklearn.metrics import classification_report
 from torch import nn, optim
+from torch.nn import BCEWithLogitsLoss
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
-from dataloaders.webcam_features_dataset import WebcamFeaturesDataset
+from dataloaders.webcam_features_dataset import WebcamFeaturesDataset, collate_fn
 from models.attentive_sequential_classifier import AttentiveSequentialClassifier
-from models.transformer_classifier import TransformerClassifier
+from models.balanced_transformer import BalancedTransformerClassifier
 
 
 def read_arguments_from_yaml(yaml_file):
@@ -73,16 +74,22 @@ class EvaluationRun(object):
         self.evaluate()
 
     def load_data(self):
-        self.train_dataset = self.load_dataset("train", aug=self.configs['augmentations'])
+        self.train_dataset = self.load_dataset("train")
         self.validation_dataset = self.load_dataset("validation")
         self.test_dataset = self.load_dataset("test")
         self.class_weights = self.train_dataset.get_class_weights()
+
+        aug = self.configs.get('augmentations', None)
+
         self.log_text("Class Weights", str(self.class_weights))
 
         mean, std = self.train_dataset.compute_features_mean_std()
         self.train_dataset.set_scaler(mean, std)
         self.validation_dataset.set_scaler(mean, std)
         self.test_dataset.set_scaler(mean, std)
+
+        if aug is not None:
+            self.train_dataset.augment_data(aug)
 
         n_train = len(self.train_dataset)
         n_validation = len(self.validation_dataset)
@@ -94,11 +101,14 @@ class EvaluationRun(object):
         self.log_text("DataSize/Test", f"{n_test} ({round(n_test / total * 100, 2)}%)")
 
         batch_size = self.configs["batch_size"]
-        self.train_dataloader = DataLoader(self.train_dataset, batch_size=batch_size, shuffle=True)
-        self.validation_dataloader = DataLoader(self.validation_dataset, batch_size=batch_size, shuffle=True)
-        self.test_dataloader = DataLoader(self.test_dataset, batch_size=batch_size, shuffle=True)
+        # sampler=get_balanced_sampler(self.train_dataset)
+        self.train_dataloader = DataLoader(self.train_dataset, batch_size=batch_size, shuffle=True,
+                                           collate_fn=collate_fn)
+        self.validation_dataloader = DataLoader(self.validation_dataset, batch_size=batch_size, shuffle=True,
+                                                collate_fn=collate_fn)
+        self.test_dataloader = DataLoader(self.test_dataset, batch_size=batch_size, shuffle=True, collate_fn=collate_fn)
 
-        for x, y in self.test_dataloader:
+        for x, y, _ in self.test_dataloader:
             self.input_size = x.size(-1)
             self.num_targets = y.size(-1)
             break
@@ -113,7 +123,7 @@ class EvaluationRun(object):
         self.writer.flush()
         self.log_line[tag] += 1
 
-    def load_dataset(self, split, aug=None):
+    def load_dataset(self, split):
         kwargs = dict(root_dir=self.configs['root'],
                       label_mapper=self.configs['labels_mapper'],
                       sampling_rate=self.configs['sampling_rate'],
@@ -128,8 +138,6 @@ class EvaluationRun(object):
                 self.data_splits[self.data_splits.Split == split].SessionId.astype(str))
         dataset = WebcamFeaturesDataset(**kwargs)
         dataset.set_mirrored_data_dir(self.configs.get('mirrored_root'))
-        if aug is not None:
-            dataset.augment_data(aug)
         return dataset
 
     def define_model(self):
@@ -142,9 +150,11 @@ class EvaluationRun(object):
                             project_to=self.configs.get("project_to", None)
                             )
         if self.estimator_name == "Transformer":
-            estimator = TransformerClassifier(nheads=self.configs.get("nheads", 1), **model_kwargs)
+            estimator = BalancedTransformerClassifier(nheads=self.configs.get("nheads", 1), **model_kwargs)
         elif self.estimator_name == "AttentiveSequential":
             estimator = AttentiveSequentialClassifier(**model_kwargs)
+        else:
+            raise Exception("Unknown estimator")
 
         if self.n_estimators == 1:
             self.model = estimator
@@ -156,16 +166,13 @@ class EvaluationRun(object):
         self.model.to(self.device)
 
     def training_setup(self):
-        # self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
-        #                    for cw in self.class_weights]
         if self.output_size == 1:
             self.criterions = [
-                nn.BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
+                BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
                 for cw in self.class_weights]
         else:
-            self.criterions = [
-                nn.BCEWithLogitsLoss(pos_weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
-                for cw in self.class_weights]
+            self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
+                               for cw in self.class_weights]
         # print(f"Pos Weight is: {self.class_weights[0][1] / self.class_weights[0][0]}")
         if self.n_estimators > 1:
             self.model.set_optimizer(optim.Adam, lr=self.configs["lr"], weight_decay=self.configs["decay"])
@@ -181,12 +188,13 @@ class EvaluationRun(object):
     def train_epoch(self):
         self.model.train()
         total_loss = 0
-        for inputs, labels in (
+        for inputs, labels, lengths in (
                 tqdm(self.train_dataloader, desc="Training", leave=False) if self.verbose else self.train_dataloader):
             x, y = inputs.to(self.device), labels.to(self.device)
+            lengths = lengths.to(self.device)
             self.optimizer.zero_grad()
             # Forward pass
-            loss = self.forward(x, y)
+            loss = self.forward(x, y, lengths=lengths)
             # Backward pass
             loss.backward()
             total_loss += loss.item()
@@ -200,8 +208,8 @@ class EvaluationRun(object):
         # TODO
         raise NotImplementedError
 
-    def forward(self, x, y):
-        output = self.model(x)
+    def forward(self, x, y, lengths=None):
+        output = self.model(x, lengths)
         loss = 0
         for i, yhat in enumerate(output):
             index = y[:, i] != -1
@@ -220,10 +228,12 @@ class EvaluationRun(object):
         self.model.eval()
         total_loss = 0
         with torch.no_grad():
-            for inputs, labels in (tqdm(dataloader, desc="Validation", leave=False) if self.verbose else dataloader):
+            for inputs, labels, lengths in (
+                    tqdm(dataloader, desc="Validation", leave=False) if self.verbose else dataloader):
                 x, y = inputs.to(self.device), labels.to(self.device)
+                lengths = lengths.to(self.device)
                 # Forward pass
-                loss = self.forward(x, y)
+                loss = self.forward(x, y, lengths=lengths)
                 total_loss += loss.item()
 
         return total_loss / len(dataloader)
@@ -283,11 +293,12 @@ class EvaluationRun(object):
         self.model.eval()
         result = {target: {'y_pred': [], 'y_true': []} for target in self.targets}
         with torch.no_grad():
-            for inputs, labels in (
+            for inputs, labels, lengths in (
                     tqdm(test_dataloader, desc="Test", leave=False) if self.verbose else test_dataloader):
                 inputs = inputs.to(self.device)
                 labels = labels.to(self.device)
-                outputs = self.model(inputs)
+                lengths = lengths.to(self.device)
+                outputs = self.model(inputs, lengths=lengths)
                 for i, (target, yhat) in enumerate(zip(self.targets, outputs)):
                     y_true = labels.cpu().numpy()[:, i]
                     index = y_true != -1

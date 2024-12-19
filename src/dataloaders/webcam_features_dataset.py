@@ -237,11 +237,6 @@ class WebcamFeaturesDataset(FeaturesDataset):
         # x = x[shift::self.sampling_rate]
         if len(x) > max_frames:
             x = x[-max_frames:]
-        elif len(x) < max_frames:
-            padding_size = max_frames - len(x)
-            x = np.pad(x, ((padding_size, 0), (0, 0)), mode='constant', constant_values=0)
-            # x = np.pad(x, ((0, padding_size), (0, 0)), mode='constant', constant_values=0)
-            x = torch.tensor(x)
         if unablated_feature_indices is None:
             return x
         return x[:, unablated_feature_indices]
@@ -275,3 +270,23 @@ class WebcamFeaturesDataset(FeaturesDataset):
             xs.append(x)
         xs = torch.cat(xs, dim=1)
         return xs, y
+
+
+def collate_fn(batch):
+    # Unpack the batch
+    features, labels = zip(*batch)
+
+    # Get lengths before padding
+    lengths = torch.tensor([len(seq) for seq in features])
+
+    # Pad sequences to max length in this batch
+    max_len = max(lengths)
+    feature_dim = features[0].shape[-1]
+    padded_features = torch.zeros(len(batch), max_len, feature_dim)
+
+    for i, seq in enumerate(features):
+        padded_features[i, :len(seq)] = seq
+
+    labels = torch.stack(labels)
+
+    return padded_features, labels, lengths

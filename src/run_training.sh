@@ -20,7 +20,7 @@ fi
 
 # Set number of parallel jobs (minimum of: num_folds, 10, num_cpu_cores)
 NUM_CORES=$(nproc)
-NUM_JOBS=$(( NUM_FOLDS < 10 ? NUM_FOLDS : 10 ))
+NUM_JOBS=$(( NUM_FOLDS < 8 ? NUM_FOLDS : 8 ))
 NUM_JOBS=$(( NUM_JOBS < NUM_CORES ? NUM_JOBS : NUM_CORES ))
 
 # Run the training
