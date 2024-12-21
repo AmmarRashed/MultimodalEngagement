@@ -5,10 +5,8 @@ import sys
 from pathlib import Path
 from typing import Dict
 
-import yaml
-
 from experiments.evaluation_run import EvaluationRun
-from utils import Paths
+from utils import Paths, read_yaml_config
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -52,30 +50,6 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def read_yaml_config(config_path: Path) -> Dict:
-    """Read and parse a YAML configuration file.
-
-    Args:
-        config_path: Path to the YAML configuration file
-
-    Returns:
-        Dict containing the configuration
-
-    Raises:
-        FileNotFoundError: If the configuration file doesn't exist
-        yaml.YAMLError: If the YAML file is malformed
-    """
-    try:
-        with open(config_path, 'r') as file:
-            return yaml.safe_load(file)
-    except FileNotFoundError:
-        print(f"Configuration file not found: {config_path}")
-        raise
-    except yaml.YAMLError as e:
-        print(f"Error parsing YAML file: {e}")
-        raise
-
-
 def setup_training(args: argparse.Namespace) -> tuple[Dict, Path]:
     """Set up the training configuration and paths.
 
@@ -105,28 +79,28 @@ def main():
     """Main execution function."""
     args = parse_arguments()
 
-    try:
-        configs, paths = setup_training(args)
+    # try:
+    configs, paths = setup_training(args)
 
-        # Setup for specific fold
-        configs["splits_path"] = str(args.splits_dir / f"{args.fold}.csv")
+    # Setup for specific fold
+    configs["splits_path"] = str(args.splits_dir / f"{args.fold}.csv")
 
-        eval_run = EvaluationRun(
-            configs=configs,
-            estimator_name="Transformer",
-            targets=["engagement"],
-            exp_name="TransformerEngagement",
-            exp_tag=f"all_data#{args.fold}",
-            output_path=os.path.join(
-                paths["TrainedModels"], f"TransformerEngagement_{args.fold}"
-            ),
-            verbose=False
-        )
-        eval_run.run()
+    eval_run = EvaluationRun(
+        configs=configs,
+        estimator_name="Transformer",
+        targets=["engagement"],
+        exp_name="TransformerEngagement",
+        exp_tag=f"all_data#{args.fold}",
+        output_path=os.path.join(
+            paths["TrainedModels"], f"TransformerEngagement_{args.fold}"
+        ),
+        verbose=False
+    )
+    eval_run.run()
 
-    except Exception as e:
-        print(f"Error processing fold {args.fold}: {str(e)}")
-        sys.exit(1)
+    # except Exception as e:
+    #     print(f"Error processing fold {args.fold}: {str(e)}")
+    #     sys.exit(1)
 
 
 if __name__ == "__main__":

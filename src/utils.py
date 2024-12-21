@@ -1,8 +1,10 @@
 import json
 import os
 from pathlib import Path
+from typing import Dict
 
 import pandas as pd
+import yaml
 from IPython import display
 
 
@@ -28,6 +30,7 @@ class Paths:
 
 def combine_avg_std_tables_latex(avg_df, std_df, stack=False):
     print(f"Accuracy: {avg_df['accuracy'].iloc[0]} ± {std_df['accuracy'].iloc[0]}")
+    print(f"ROC-AUC: {avg_df['roc_auc'].iloc[0]} ± {std_df['roc_auc'].iloc[0]}")
     new_df = dict()
     for k in avg_df:
         new_df[k] = avg_df[k].round(2).astype(str) + u" \u00B1 " + std_df[k].round(2).astype(str)
@@ -58,3 +61,27 @@ def show_results(root, combine=True, stack=False, suffix=""):
     print("STD")
     display(std)
     return mean, std
+
+
+def read_yaml_config(config_path: Path) -> Dict:
+    """Read and parse a YAML configuration file.
+
+    Args:
+        config_path: Path to the YAML configuration file
+
+    Returns:
+        Dict containing the configuration
+
+    Raises:
+        FileNotFoundError: If the configuration file doesn't exist
+        yaml.YAMLError: If the YAML file is malformed
+    """
+    try:
+        with open(config_path, 'r') as file:
+            return yaml.safe_load(file)
+    except FileNotFoundError:
+        print(f"Configuration file not found: {config_path}")
+        raise
+    except yaml.YAMLError as e:
+        print(f"Error parsing YAML file: {e}")
+        raise

@@ -79,7 +79,8 @@ class WebcamFeaturesDataset(FeaturesDataset):
         self.scale_by = (mean, std)
 
     def set_mirrored_data_dir(self, folder):
-        self.mirrored_data_dir = folder
+        if folder:
+            self.mirrored_data_dir = folder
 
     def augment_data(self, augmentations=[("mirror", True)]):
         """

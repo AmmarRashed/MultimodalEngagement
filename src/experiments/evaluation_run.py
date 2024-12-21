@@ -74,9 +74,15 @@ class EvaluationRun(object):
         self.evaluate()
 
     def load_data(self):
-        self.train_dataset = self.load_dataset("train")
-        self.validation_dataset = self.load_dataset("validation")
-        self.test_dataset = self.load_dataset("test")
+        def init_dataset(split):
+            return self.load_dataset(configs=self.configs,
+                              data_splits=self.data_splits,
+                              split=split,
+                              targets=self.targets)
+        self.train_dataset = init_dataset("train")
+        self.validation_dataset = init_dataset("validation")
+        self.test_dataset = init_dataset("test")
+
         self.class_weights = self.train_dataset.get_class_weights()
 
         aug = self.configs.get('augmentations', None)
@@ -123,21 +129,22 @@ class EvaluationRun(object):
         self.writer.flush()
         self.log_line[tag] += 1
 
-    def load_dataset(self, split):
-        kwargs = dict(root_dir=self.configs['root'],
-                      label_mapper=self.configs['labels_mapper'],
-                      sampling_rate=self.configs['sampling_rate'],
-                      max_frames=self.configs['max_frames'],
-                      selected_features=self.configs['selected_features'],
-                      targets=self.targets)
-        if self.configs['split_by'] == "participant":
+    @staticmethod
+    def load_dataset(configs, data_splits, split, targets=["engagement"]):
+        kwargs = dict(root_dir=configs['root'],
+                      label_mapper=configs['labels_mapper'],
+                      sampling_rate=configs['sampling_rate'],
+                      max_frames=configs['max_frames'],
+                      selected_features=configs['selected_features'],
+                      targets=targets)
+        if configs['split_by'] == "participant":
             kwargs["selected_participants"] = set(
-                self.data_splits[self.data_splits.Split == split].ParticipantId.astype(str))
+                data_splits[data_splits.Split == split].ParticipantId.astype(str))
         else:
             kwargs["selected_sessions"] = set(
-                self.data_splits[self.data_splits.Split == split].SessionId.astype(str))
+                data_splits[data_splits.Split == split].SessionId.astype(str))
         dataset = WebcamFeaturesDataset(**kwargs)
-        dataset.set_mirrored_data_dir(self.configs.get('mirrored_root'))
+        dataset.set_mirrored_data_dir(configs.get('mirrored_root', None))
         return dataset
 
     def define_model(self):
@@ -216,7 +223,7 @@ class EvaluationRun(object):
             y_true = y[index, i]
             y_pred = yhat[index]
             if self.output_size == 1:
-                y_pred = y_pred.squeeze()
+                y_pred = y_pred.view(-1)
                 y_true = y_true.to(torch.float32)
             loss += self.criterions[i](y_pred, y_true)
         loss /= len(output)
