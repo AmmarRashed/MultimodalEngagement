@@ -1,5 +1,7 @@
 #!/bin/bash
 
+exec &> >(tee -a output2.log)
+
 # Base directories
 SPLITS_BASE="../configs/splits"
 OUTPUT_BASE="../results/optimization"

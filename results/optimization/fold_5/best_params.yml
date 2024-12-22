@@ -1,0 +1,10 @@
+batch_size: 64
+decay: 0.005615370235233675
+dropout: 0.248413111900784
+hidden_size: 64
+lr: 0.0006160914756316886
+mirror_aug: false
+nheads: 1
+num_layers: 3
+project_to: 32
+shift_aug: false

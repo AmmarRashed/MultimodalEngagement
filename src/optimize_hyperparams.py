@@ -3,7 +3,6 @@
 import argparse
 import json
 import subprocess
-from itertools import product
 from pathlib import Path
 from typing import Dict
 from typing import Optional
@@ -24,37 +23,40 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
         'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
         'num_layers': trial.suggest_int('num_layers', 1, 3),
         'dropout': trial.suggest_float('dropout', 0., 0.9),
+        'augmentations': [
+            ["mirror", trial.suggest_categorical('mirror_aug', [True, False])],
+            ["shift", trial.suggest_categorical('shift_aug', [True, False])]]
     }
 
     # Generate all possible augmentation combinations
-    augs = ['mirror', 'shift']
-    states = [True, False]
-    combinations = []
-
-    # Two augmentations combinations
-    for combo in product(product([augs[0]], states), product([augs[1]], states)):
-        combinations.append([list(item) for item in combo])
-
-    # Single augmentation cases
-    for aug in augs:
-        for state in states:
-            combinations.append([[aug, state]])
-
-    # Add the no augmentation case
-    combinations.append(None)
-
-    # Let Optuna choose one combination
-    aug_choice = trial.suggest_categorical('aug_choice', list(range(len(combinations))))
-    chosen_combo = combinations[aug_choice]
-
-    if chosen_combo is not None:
-        params['augmentations'] = chosen_combo
-    elif "augmentations" in params:
-        del params["augmentations"]
+    # augs = ['mirror', 'shift']
+    # states = [True, False]
+    # combinations = []
+    #
+    # # Two augmentations combinations
+    # for combo in product(product([augs[0]], states), product([augs[1]], states)):
+    #     combinations.append([list(item) for item in combo])
+    #
+    # # Single augmentation cases
+    # for aug in augs:
+    #     for state in states:
+    #         combinations.append([[aug, state]])
+    #
+    # # Add the no augmentation case
+    # combinations.append(None)
+    #
+    # # Let Optuna choose one combination
+    # aug_choice = trial.suggest_categorical('aug_choice', list(range(len(combinations))))
+    # chosen_combo = combinations[aug_choice]
+    #
+    # if chosen_combo is not None:
+    #     params['augmentations'] = chosen_combo
+    # elif "augmentations" in params:
+    #     del params["augmentations"]
 
     # Feature groups to consider
     feature_groups = [
-        "embedding",
+        # "embedding",
         "valence_arousal",
         "OpenFace_pose",
         "OpenFace_gaze",
@@ -62,17 +64,18 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
         "OpenFace_au_r"
     ]
 
-    # Add feature selection parameters
-    selected_features = []
-    for feature in feature_groups:
-        if trial.suggest_categorical(f'use_{feature}', [True, False]):
-            selected_features.append(feature)
+    # # Add feature selection parameters
+    # selected_features = []
+    # for feature in feature_groups:
+    #     if trial.suggest_categorical(f'use_{feature}', [True, False]):
+    #         selected_features.append(feature)
+    #
+    # # Ensure at least one feature is selected
+    # if not selected_features:
+    #     selected_features = [feature_groups[0]]
 
-    # Ensure at least one feature is selected
-    if not selected_features:
-        selected_features = [feature_groups[0]]
-
-    params['selected_features'] = selected_features
+    # params['selected_features'] = selected_features
+    params['selected_features'] = feature_groups
     return params
 
 
@@ -153,7 +156,7 @@ def objective(trial: optuna.Trial, base_config: Dict, splits_dir: Path, paths_co
 
     # Run training
     try:
-        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=2)
+        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=4)
         return macro_f1
     except Exception as e:
         print(optuna.exceptions.TrialPruned(f"Trial failed due to: {type(e)}: {str(e)}"))
