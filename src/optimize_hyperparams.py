@@ -13,22 +13,7 @@ import pandas as pd
 import yaml
 
 
-def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
-    """Suggest hyperparameters for this trial."""
-    params = {
-        'lr': trial.suggest_float('lr', 1e-5, 1e-2, log=True),
-        'decay': trial.suggest_float('decay', 1e-5, 1e-2, log=True),
-        'batch_size': trial.suggest_categorical('batch_size', [64, 128]),
-        'nheads': trial.suggest_categorical('nheads', [1, 2, 4]),
-        'project_to': trial.suggest_categorical('project_to', [32, 64, 128]),
-        'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
-        'num_layers': trial.suggest_int('num_layers', 1, 3),
-        'dropout': trial.suggest_float('dropout', 0., 0.9),
-        # 'augmentations': [
-        #     ["mirror", trial.suggest_categorical('mirror_aug', [True, False])],
-        #     ["shift", trial.suggest_categorical('shift_aug', [True, False])]]
-    }
-
+def generate_augmentation_options():
     # Generate all possible augmentation combinations
     augs = ['mirror', 'shift']
     states = [True, False]
@@ -45,7 +30,27 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
 
     # Add the no augmentation case
     combinations.append(None)
+    return combinations
 
+def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
+    """Suggest hyperparameters for this trial."""
+    params = {
+        'lr': trial.suggest_float('lr', 1e-5, 1e-2, log=True),
+        'decay': trial.suggest_float('decay', 1e-5, 1e-2, log=True),
+        'batch_size': trial.suggest_categorical('batch_size', [64, 128]),
+        'nheads': trial.suggest_categorical('nheads', [1, 2, 4]),
+        'project_to': trial.suggest_categorical('project_to', [32, 64, 128]),
+        'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
+        'num_layers': trial.suggest_int('num_layers', 1, 3),
+        'dropout': trial.suggest_float('dropout', 0., 0.9),
+        'loss': 'focal',
+        'gamma': trial.suggest_int('gamma', 2, 5)
+        # 'augmentations': [
+        #     ["mirror", trial.suggest_categorical('mirror_aug', [True, False])],
+        #     ["shift", trial.suggest_categorical('shift_aug', [True, False])]]
+    }
+
+    combinations = generate_augmentation_options()
     # Let Optuna choose one combination
     aug_choice = trial.suggest_categorical('aug_choice', list(range(len(combinations))))
     chosen_combo = combinations[aug_choice]

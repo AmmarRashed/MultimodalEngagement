@@ -175,12 +175,16 @@ class EvaluationRun(object):
 
     def training_setup(self):
         if self.output_size == 1:
-            # self.criterions = [
-            #     BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
-            #     for cw in self.class_weights]
-            self.criterions = [
-                FocalLoss(alpha=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
-                for cw in self.class_weights]
+            loss_type = self.configs.get("loss", "bce")
+            if loss_type == "focal":
+                self.criterions = [
+                    FocalLoss(alpha=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device),
+                              gamma=torch.tensor(self.configs.get("gamma", 2.), dtype=torch.float32).to(self.device))
+                    for cw in self.class_weights]
+            elif loss_type == "bce":
+                self.criterions = [
+                    BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
+                    for cw in self.class_weights]
         else:
             self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
                                for cw in self.class_weights]
