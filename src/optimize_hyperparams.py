@@ -42,7 +42,7 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
         'project_to': trial.suggest_categorical('project_to', [32, 64, 128]),
         'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
         'num_layers': trial.suggest_int('num_layers', 1, 3),
-        'dropout': trial.suggest_float('dropout', 0., 0.9),
+        'dropout': trial.suggest_float('dropout', .1, 0.9),
         'loss': 'focal',
         'gamma': trial.suggest_int('gamma', 2, 5)
         # 'augmentations': [
@@ -62,7 +62,7 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
 
     # Feature groups to consider
     feature_groups = [
-        "embedding",
+        # "embedding",
         "valence_arousal",
         "OpenFace_pose",
         "OpenFace_gaze",

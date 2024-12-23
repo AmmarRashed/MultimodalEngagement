@@ -7,3 +7,4 @@ configs/openface_config.yml
 /models/*.pth
 results/optimization/BCE/fold_*/trial_*/
 results/optimization/FOCAL/fold_*/trial_*/
+results/optimization/FOCAL_no_embeddings/fold_*/trial_*/
