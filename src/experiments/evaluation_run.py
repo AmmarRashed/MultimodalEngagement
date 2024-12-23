@@ -15,7 +15,7 @@ from tqdm import tqdm
 
 from dataloaders.webcam_features_dataset import WebcamFeaturesDataset, collate_fn
 from models.attentive_sequential_classifier import AttentiveSequentialClassifier
-from models.balanced_transformer import BalancedTransformerClassifier
+from models.balanced_transformer import BalancedTransformerClassifier, FocalLoss
 
 
 def read_arguments_from_yaml(yaml_file):
@@ -76,9 +76,10 @@ class EvaluationRun(object):
     def load_data(self):
         def init_dataset(split):
             return self.load_dataset(configs=self.configs,
-                              data_splits=self.data_splits,
-                              split=split,
-                              targets=self.targets)
+                                     data_splits=self.data_splits,
+                                     split=split,
+                                     targets=self.targets)
+
         self.train_dataset = init_dataset("train")
         self.validation_dataset = init_dataset("validation")
         self.test_dataset = init_dataset("test")
@@ -174,8 +175,11 @@ class EvaluationRun(object):
 
     def training_setup(self):
         if self.output_size == 1:
+            # self.criterions = [
+            #     BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
+            #     for cw in self.class_weights]
             self.criterions = [
-                BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
+                FocalLoss(alpha=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
                 for cw in self.class_weights]
         else:
             self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))

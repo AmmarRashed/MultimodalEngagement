@@ -1,16 +1,16 @@
 #!/bin/bash
 
-exec &> >(tee -a output2.log)
+exec &> >(tee -a focal_output.log)
 
 # Base directories
 SPLITS_BASE="../configs/splits"
-OUTPUT_BASE="../results/optimization"
+OUTPUT_BASE="../results/optimization/FOCAL"
 
 # Function to check if fold is completed
 is_fold_completed() {
     local fold_dir="$1"
-    # Check if trial_49 exists (meaning all 50 trials are done)
-    if [ -d "$fold_dir/trial_49" ]; then
+    # Check if trial_39 exists (meaning all 40 trials are done)
+    if [ -d "$fold_dir/trial_39" ]; then
         return 0  # true in bash
     else
         return 1  # false in bash
@@ -28,7 +28,7 @@ for fold_dir in "$SPLITS_BASE"/fold_*; do
 
     # Skip if fold is completed
     if is_fold_completed "$output_dir"; then
-        echo "Fold $fold_num: All trials completed (trial_49 exists). Skipping..."
+        echo "Fold $fold_num: All trials completed (trial_39 exists). Skipping..."
         continue
     fi
 
@@ -44,7 +44,7 @@ for fold_dir in "$SPLITS_BASE"/fold_*; do
     done
 
     # Calculate remaining trials
-    remaining_trials=$((50 - (highest_trial + 1)))
+    remaining_trials=$((40 - (highest_trial + 1)))
 
     echo "Fold $fold_num: $((highest_trial + 1)) trials completed, running $remaining_trials more trials..."
 

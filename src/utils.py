@@ -30,7 +30,8 @@ class Paths:
 
 def combine_avg_std_tables_latex(avg_df, std_df, stack=False):
     print(f"Accuracy: {avg_df['accuracy'].iloc[0]} ± {std_df['accuracy'].iloc[0]}")
-    print(f"ROC-AUC: {avg_df['roc_auc'].iloc[0]} ± {std_df['roc_auc'].iloc[0]}")
+    if "roc_auc" in avg_df:
+        print(f"ROC-AUC: {avg_df['roc_auc'].iloc[0]} ± {std_df['roc_auc'].iloc[0]}")
     new_df = dict()
     for k in avg_df:
         new_df[k] = avg_df[k].round(2).astype(str) + u" \u00B1 " + std_df[k].round(2).astype(str)

@@ -5,4 +5,5 @@ configs/*.json
 configs/openface_config.yml
 /data/
 /models/*.pth
-results/optimization/fold_*/trial_*/
+results/optimization/BCE/fold_*/trial_*/
+results/optimization/FOCAL/fold_*/trial_*/
