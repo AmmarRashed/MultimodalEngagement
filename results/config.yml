@@ -1,0 +1,27 @@
+augmentations:
+- - mirror
+  - true
+- - shift
+  - true
+batch_size: 64
+class_weights: null
+decay: 0.001
+dropout: 0.3
+epochs: 100
+hidden_size: 32
+labels_mapper: null
+lr: 5.0e-05
+max_frames: 800
+nheads: 2
+num_layers: 1
+patience: 10
+project_to: 64
+sampling_rate: 3
+selected_features:
+- embedding
+- OpenFace_pose
+- OpenFace_gaze
+- OpenFace_blink
+- OpenFace_au_r
+split_by: participant
+splits_path: ../configs/splits/fold_1

@@ -1,16 +1,17 @@
-lr: 0.00021130560711076006
-decay: 0.00043173856689067246
+lr: 0.00005
+decay: 0.001
 patience: 10
 batch_size: 64
 project_to: 64
 epochs: 100
-hidden_size: 64
-num_layers: 3
-dropout: 0.2891713136031629
-nheads: 4
+hidden_size: 32
+num_layers: 1
+dropout: 0.3
+nheads: 2
 sampling_rate: 3
 max_frames: 800
 split_by: 'participant'
+class_weights: true
 selected_features:
   - "valence_arousal"
   - "OpenFace_pose"
@@ -20,6 +21,7 @@ selected_features:
 labels_mapper:
   0: 0
   1: 0
+  2: 0
   3: 1
   4: 1
 augmentations:

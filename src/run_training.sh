@@ -8,7 +8,8 @@ fi
 
 SPLITS_DIR=$1
 PATHS_CONFIG="../configs/paths.json"
-TRAINING_CONFIG="../configs/training_configs.yml"
+#TRAINING_CONFIG="../configs/training_configs.yml"
+TRAINING_CONFIG="../results/config.yml"
 
 # Count number of CSV files in the splits directory
 NUM_FOLDS=$(ls "$SPLITS_DIR"/*.csv | wc -l)
@@ -20,7 +21,7 @@ fi
 
 # Set number of parallel jobs (minimum of: num_folds, 10, num_cpu_cores)
 NUM_CORES=$(nproc)
-NUM_JOBS=$(( NUM_FOLDS < 8 ? NUM_FOLDS : 8 ))
+NUM_JOBS=$(( NUM_FOLDS < 6 ? NUM_FOLDS : 6 ))
 NUM_JOBS=$(( NUM_JOBS < NUM_CORES ? NUM_JOBS : NUM_CORES ))
 
 # Run the training

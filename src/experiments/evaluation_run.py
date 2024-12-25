@@ -74,11 +74,19 @@ class EvaluationRun(object):
         self.evaluate()
 
     def load_data(self):
-        def init_dataset(split):
-            return self.load_dataset(configs=self.configs,
+        def init_dataset(split, config=None):
+            if config is None:
+                config = self.configs
+            return self.load_dataset(configs=config,
                                      data_splits=self.data_splits,
                                      split=split,
                                      targets=self.targets)
+
+        # Recalculating the labels mapper according to the labels in the training set
+        temp = self.configs.copy()
+        temp["labels_mapper"] = None
+        mean_label = init_dataset("train", temp).get_mean_label()
+        self.configs["labels_mapper"] = {i: int(i > mean_label) for i in range(5)}
 
         self.train_dataset = init_dataset("train")
         self.validation_dataset = init_dataset("validation")
@@ -178,16 +186,22 @@ class EvaluationRun(object):
             loss_type = self.configs.get("loss", "bce")
             if loss_type == "focal":
                 self.criterions = [
-                    FocalLoss(alpha=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device),
-                              gamma=torch.tensor(self.configs.get("gamma", 2.), dtype=torch.float32).to(self.device))
+                    FocalLoss(
+                        alpha=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device) if self.configs.get(
+                            "class_weights", None) else 1,
+                        gamma=torch.tensor(self.configs.get("gamma", 2.), dtype=torch.float32).to(self.device))
                     for cw in self.class_weights]
             elif loss_type == "bce":
                 self.criterions = [
-                    BCEWithLogitsLoss(pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device))
+                    BCEWithLogitsLoss(
+                        pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device) if self.configs.get(
+                            "class_weights", None) else None)
                     for cw in self.class_weights]
         else:
-            self.criterions = [nn.CrossEntropyLoss(weight=torch.tensor(cw, dtype=torch.float32).to(self.device))
-                               for cw in self.class_weights]
+            self.criterions = [nn.CrossEntropyLoss(
+                weight=torch.tensor(cw, dtype=torch.float32).to(self.device) if self.configs.get("class_weights",
+                                                                                                 None) else None)
+                for cw in self.class_weights]
         # print(f"Pos Weight is: {self.class_weights[0][1] / self.class_weights[0][0]}")
         if self.n_estimators > 1:
             self.model.set_optimizer(optim.Adam, lr=self.configs["lr"], weight_decay=self.configs["decay"])

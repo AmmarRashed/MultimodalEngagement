@@ -1,0 +1,30 @@
+augmentations:
+- - shift
+  - true
+batch_size: 128
+class_weights: false
+decay: 0.0024027537851017714
+dropout: 0.752924760108113
+epochs: 100
+hidden_size: 64
+labels_mapper:
+  0: 0
+  1: 0
+  2: 0
+  3: 1
+  4: 1
+loss: bce
+lr: 0.0013242118048885948
+max_frames: 800
+nheads: 1
+num_layers: 1
+patience: 10
+project_to: 32
+sampling_rate: 3
+selected_features:
+- embedding
+- OpenFace_pose
+- OpenFace_gaze
+- OpenFace_blink
+- OpenFace_au_r
+split_by: participant

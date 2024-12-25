@@ -248,6 +248,9 @@ class WebcamFeaturesDataset(FeaturesDataset):
         return self._load_x(path, selected_features, shift, self.sampling_rate, self.max_frames,
                             self.unablated_feature_indices)
 
+    def get_mean_label(self):
+        return np.mean(self.get_all_labels())
+
     def compute_features_mean_std(self):
         features = torch.cat([self.__getitem__(i)[0] for i in range(len(self.data))])
         mean = features.mean(dim=0)

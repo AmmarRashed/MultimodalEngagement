@@ -32,6 +32,7 @@ def generate_augmentation_options():
     combinations.append(None)
     return combinations
 
+
 def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
     """Suggest hyperparameters for this trial."""
     params = {
@@ -43,8 +44,9 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
         'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
         'num_layers': trial.suggest_int('num_layers', 1, 3),
         'dropout': trial.suggest_float('dropout', .1, 0.9),
-        'loss': 'focal',
-        'gamma': trial.suggest_int('gamma', 2, 5)
+        'loss': 'bce',
+        'class_weights': trial.suggest_categorical('class_weights', [False, True])
+        # 'gamma': trial.suggest_int('gamma', 2, 5)
         # 'augmentations': [
         #     ["mirror", trial.suggest_categorical('mirror_aug', [True, False])],
         #     ["shift", trial.suggest_categorical('shift_aug', [True, False])]]
@@ -62,8 +64,8 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
 
     # Feature groups to consider
     feature_groups = [
-        # "embedding",
-        "valence_arousal",
+        "embedding",
+        # "valence_arousal",
         "OpenFace_pose",
         "OpenFace_gaze",
         "OpenFace_blink",

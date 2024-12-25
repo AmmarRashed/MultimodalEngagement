@@ -1,9 +1,0 @@
-aug_choice: 1
-batch_size: 128
-decay: 0.0009328484887344379
-dropout: 0.07342006870717256
-hidden_size: 128
-lr: 0.009514926311379231
-nheads: 4
-num_layers: 2
-project_to: 128

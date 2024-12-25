@@ -1,10 +1,10 @@
 #!/bin/bash
 
-exec &> >(tee -a focal_output.log)
+exec &> >(tee -a output.log)
 
 # Base directories
 SPLITS_BASE="../configs/splits"
-OUTPUT_BASE="../results/optimization/FOCAL"
+OUTPUT_BASE="../results/optimization/"
 
 # Function to check if fold is completed
 is_fold_completed() {
