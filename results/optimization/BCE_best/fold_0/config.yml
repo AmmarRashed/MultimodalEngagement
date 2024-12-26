@@ -18,6 +18,7 @@ max_frames: 800
 nheads: 4
 num_layers: 3
 patience: 10
+class_weights: true
 project_to: 32
 sampling_rate: 3
 selected_features:

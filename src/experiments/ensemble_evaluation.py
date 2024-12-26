@@ -1,10 +1,10 @@
 from copy import deepcopy
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import torch
 from torch.utils.data import DataLoader
-from tqdm import tqdm
 
 from dataloaders.webcam_features_dataset import collate_fn
 from experiments.evaluation_run import EvaluationRun
@@ -51,10 +51,27 @@ class EnsembleEvaluation:
             configs=self.configs,
             data_splits=data_splits,
             split="train")
-
         # apply scaling
         mean, std = train_dataset.compute_features_mean_std()
         return mean, std
+
+    def get_mean_label(self, fold):
+        data_splits = pd.read_csv(self.splits_root / f"{fold}.csv").astype(str)
+        configs = deepcopy(self.configs)
+        configs["labels_mapper"] = None
+        train_dataset = EvaluationRun.load_dataset(
+            configs=configs,
+            data_splits=data_splits,
+            split="train")
+        train_labels = train_dataset.get_all_labels().flatten()
+        validation_dataset = EvaluationRun.load_dataset(
+            configs=configs,
+            data_splits=data_splits,
+            split="train")
+        validation_labels = validation_dataset.get_all_labels().flatten()
+
+        all_labels = np.concatenate((train_labels, validation_labels))
+        return all_labels.mean()
 
     def get_scaled_test_dataloader(self, fold):
         mean, std = self.get_folds_scaler_weights(fold)
@@ -88,15 +105,15 @@ class EnsembleEvaluation:
         """load the test dataloader and model image for an inner fold"""
         test_dataloader = self.get_scaled_test_dataloader(fold)
         model = self.init_model_image(fold)
-        return model, test_dataloader
+        mean_label = self.get_mean_label(fold)
+        return model, test_dataloader, mean_label
 
     def _generate_predictions(self, model, dataloader):
         """Run the model on the given dataloader and return prediction probabilities"""
         result = {target: {'y_pred': [], 'y_true': []} for target in self.test_dataset.targets}
         model.eval()
         with torch.no_grad():
-            for inputs, labels, lengths in (
-                    tqdm(dataloader, desc="Test", leave=False) if self.verbose else dataloader):
+            for inputs, labels, lengths in (dataloader if self.verbose else dataloader):
                 inputs = inputs.to(self.device)
                 labels = labels.to(self.device)
                 lengths = lengths.to(self.device)
@@ -111,9 +128,9 @@ class EnsembleEvaluation:
         return result
 
     def generate_fold_predictions(self, fold, target="engagement"):
-        model, dataloader = self.load_fold(fold)
+        model, dataloader, mean_label = self.load_fold(fold)
         result = self._generate_predictions(model, dataloader)
-        return pd.DataFrame(result[target])
+        return pd.DataFrame(result[target]).assign(mean_label=mean_label)
 
     def get_fold_validation_metric(self, fold, metric="f1-score"):
         df = pd.read_csv(self.models_root / f"TransformerEngagement_{fold}_engagement_val.csv")
@@ -127,9 +144,9 @@ class EnsembleEvaluation:
 
     def generate_all_folds_predictions(self):
         results = pd.DataFrame()
-        for fold in tqdm(self.inner_folds, desc="Fold", leave=False):
+        for fold in self.inner_folds:
             df = self.generate_fold_predictions(fold)
-            results = results.assign(**{"y_true": df.y_true, f"{fold}_pred": df.y_pred})
+            results = results.assign(**{"y_true": df.y_true, f"{fold}_pred": df.y_pred, "mean_label": df.mean_label})
         return results
 
     def generate_predictions_report(self):
@@ -146,5 +163,5 @@ class EnsembleEvaluation:
             [predictions[f"{fold}_pred"] * predictions[f"{fold}_val_f1-score"] for fold in range(6)], axis=1).sum(
             axis=1) / pd.concat([predictions[f"{fold}_val_f1-score"] for fold in range(6)], axis=1).sum(axis=1)
 
-        predictions["y_true_binary"] = predictions["y_true"].map({0: 0, 1: 0, 3: 1, 4: 1})
+        predictions["y_true_binary"] = (predictions["y_true"] >= predictions["mean_label"])
         return predictions[["y_true", "y_true_binary", "soft", "hard", "weighted"]]

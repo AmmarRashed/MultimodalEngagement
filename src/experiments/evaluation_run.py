@@ -188,19 +188,19 @@ class EvaluationRun(object):
                 self.criterions = [
                     FocalLoss(
                         alpha=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device) if self.configs.get(
-                            "class_weights", None) else 1,
+                            "class_weights", True) else 1,
                         gamma=torch.tensor(self.configs.get("gamma", 2.), dtype=torch.float32).to(self.device))
                     for cw in self.class_weights]
             elif loss_type == "bce":
                 self.criterions = [
                     BCEWithLogitsLoss(
                         pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device) if self.configs.get(
-                            "class_weights", None) else None)
+                            "class_weights", True) else None)
                     for cw in self.class_weights]
         else:
             self.criterions = [nn.CrossEntropyLoss(
                 weight=torch.tensor(cw, dtype=torch.float32).to(self.device) if self.configs.get("class_weights",
-                                                                                                 None) else None)
+                                                                                                 True) else None)
                 for cw in self.class_weights]
         # print(f"Pos Weight is: {self.class_weights[0][1] / self.class_weights[0][0]}")
         if self.n_estimators > 1:

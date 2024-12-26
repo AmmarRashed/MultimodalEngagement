@@ -1,28 +1,29 @@
 augmentations:
-- - shift
+- - mirror
   - true
-batch_size: 128
-class_weights: false
-decay: 0.0024027537851017714
-dropout: 0.752924760108113
+- - shift
+  - false
+batch_size: 64
+decay: 0.0031628999823430986
+dropout: 0.010627320863217049
 epochs: 100
-hidden_size: 64
+hidden_size: 128
 labels_mapper:
   0: 0
   1: 0
   2: 0
   3: 1
   4: 1
-loss: bce
-lr: 0.0013242118048885948
+lr: 0.000835531798393491
 max_frames: 800
-nheads: 1
-num_layers: 1
+nheads: 4
+num_layers: 3
 patience: 10
+class_weights: true
 project_to: 32
 sampling_rate: 3
 selected_features:
-- embedding
+- valence_arousal
 - OpenFace_pose
 - OpenFace_gaze
 - OpenFace_blink

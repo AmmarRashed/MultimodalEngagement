@@ -20,13 +20,13 @@ def get_participant_data(root_dir):
         for video_file in participant_dir.glob("*.npz"):
             filename_parts = video_file.stem.split('_')
             label = int(filename_parts[2])
-            if label != 2:  # Ignore neutral class
-                binary_label = 1 if label > 2 else 0
-                data.append({
-                    'ParticipantId': participant_id,
-                    'Label': binary_label,
-                    'VideoPath': str(video_file)
-                })
+            # if label != 2:  # Ignore neutral class
+            binary_label = 1 if label > 2 else 0
+            data.append({
+                'ParticipantId': participant_id,
+                'Label': binary_label,
+                'VideoPath': str(video_file)
+            })
     return pd.DataFrame(data)
 
 
