@@ -2,12 +2,14 @@
 
 import argparse
 import json
+import subprocess
 from itertools import product
 from pathlib import Path
 from typing import Dict
 from typing import Optional
 
 import optuna
+import pandas as pd
 import yaml
 
 
@@ -31,7 +33,7 @@ def generate_augmentation_options():
     return combinations
 
 
-def _suggest_hyperparameters(trial: optuna.Trial) -> Dict:
+def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
     """Suggest hyperparameters for this trial."""
     params = {
         'lr': trial.suggest_float('lr', 1e-5, 1e-2, log=True),
@@ -41,7 +43,7 @@ def _suggest_hyperparameters(trial: optuna.Trial) -> Dict:
         'project_to': trial.suggest_categorical('project_to', [32, 64, 128]),
         'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
         'num_layers': trial.suggest_int('num_layers', 1, 3),
-        'dropout': trial.suggest_float('dropout', .1, 0.9),
+        'dropout': trial.suggest_float('dropout', .1, 0.7),
         'loss': 'bce',
         'class_weights': trial.suggest_categorical('class_weights', [False, True])
         # 'gamma': trial.suggest_int('gamma', 2, 5)
@@ -62,8 +64,8 @@ def _suggest_hyperparameters(trial: optuna.Trial) -> Dict:
 
     # Feature groups to consider
     feature_groups = [
-        # "embedding",
-        "valence_arousal",
+        "embedding",
+        # "valence_arousal",
         "OpenFace_pose",
         "OpenFace_gaze",
         "OpenFace_blink",
@@ -85,26 +87,26 @@ def _suggest_hyperparameters(trial: optuna.Trial) -> Dict:
     return params
 
 
-def suggest_hyperparameters(trial):
-    return {'augmentations': [['mirror', False], ['shift', False]],
-            'batch_size': 64,
-            'decay': 0.00017939535459889801,
-            'dropout': 0.234981112875847,
-            'epochs': 100,
-            'hidden_size': 64,
-            'lr': 0.00032956714584645027,
-            'max_frames': 800,
-            'nheads': 4,
-            'num_layers': 1,
-            'patience': 10,
-            'project_to': 32,
-            'sampling_rate': 3,
-            'selected_features': ['valence_arousal',
-                                  'OpenFace_pose',
-                                  'OpenFace_gaze',
-                                  'OpenFace_blink',
-                                  'OpenFace_au_r'],
-            'split_by': 'participant'}
+# def suggest_hyperparameters(trial):
+#     return {'augmentations': [['mirror', False], ['shift', False]],
+#             'batch_size': 64,
+#             'decay': 0.00017939535459889801,
+#             'dropout': 0.234981112875847,
+#             'epochs': 100,
+#             'hidden_size': 64,
+#             'lr': 0.00032956714584645027,
+#             'max_frames': 800,
+#             'nheads': 4,
+#             'num_layers': 1,
+#             'patience': 10,
+#             'project_to': 32,
+#             'sampling_rate': 3,
+#             'selected_features': ['valence_arousal',
+#                                   'OpenFace_pose',
+#                                   'OpenFace_gaze',
+#                                   'OpenFace_blink',
+#                                   'OpenFace_au_r'],
+#             'split_by': 'participant'}
 
 
 def create_trial_config(base_config: Dict, trial_params: Dict, trial_dir: Path) -> Path:
@@ -152,23 +154,22 @@ def run_fold_training(trial_dir: Path, splits_dir: Path, paths_config: Path,
     """
 
     # Run the command
-    # process = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-    # if process.returncode != 0:
-    #     print(f"Warning: Some folds may have failed. stderr: {process.stderr}")
-    #
-    # # Check if we have any results at all
-    # result_files = list(trial_models_dir.glob("*val.csv"))
-    # if not result_files:
-    #     raise RuntimeError("No validation results found")
-    #
-    # # Load and aggregate results
-    # results_df = pd.concat([
-    #     pd.read_csv(f) for f in trial_models_dir.glob("*val.csv")
-    # ])
-    # # Calculate mean macro F1 score
-    # macro_f1 = results_df[results_df['metric'] == 'f1-score']['macro avg'].mean()
-    # return macro_f1
-    return 0.59
+    process = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if process.returncode != 0:
+        print(f"Warning: Some folds may have failed. stderr: {process.stderr}")
+
+    # Check if we have any results at all
+    result_files = list(trial_models_dir.glob("*val.csv"))
+    if not result_files:
+        raise RuntimeError("No validation results found")
+
+    # Load and aggregate results
+    results_df = pd.concat([
+        pd.read_csv(f) for f in trial_models_dir.glob("*val.csv")
+    ])
+    # Calculate mean macro F1 score
+    macro_f1 = results_df[results_df['metric'] == 'f1-score']['macro avg'].mean()
+    return macro_f1
 
 
 def objective(trial: optuna.Trial, base_config: Dict, splits_dir: Path, paths_config: Path, output_dir: Path) -> \

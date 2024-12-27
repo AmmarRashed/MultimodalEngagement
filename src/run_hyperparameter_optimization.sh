@@ -4,7 +4,7 @@ exec &> >(tee -a output.log)
 
 # Base directories
 SPLITS_BASE="../configs/splits"
-OUTPUT_BASE="../results/optimization/"
+OUTPUT_BASE="../results/optimization/EMB"
 
 # Function to check if fold is completed
 is_fold_completed() {

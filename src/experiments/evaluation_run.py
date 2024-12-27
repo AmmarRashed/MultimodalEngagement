@@ -83,11 +83,6 @@ class EvaluationRun(object):
                                      targets=self.targets)
 
         # Recalculating the labels mapper according to the labels in the training set
-        temp = self.configs.copy()
-        temp["labels_mapper"] = None
-        mean_label = init_dataset("train", temp).get_mean_label()
-        self.configs["labels_mapper"] = {i: int(i > mean_label) for i in range(5)}
-
         self.train_dataset = init_dataset("train")
         self.validation_dataset = init_dataset("validation")
         self.test_dataset = init_dataset("test")
