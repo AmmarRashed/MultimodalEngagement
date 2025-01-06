@@ -1,0 +1,25 @@
+augmentations:
+- - shift
+  - false
+batch_size: 64
+class_weights: true
+decay: 4.538196616733881e-05
+dropout: 0.4142689105182811
+epochs: 100
+hidden_size: 32
+loss: bce_ordinal
+alpha: 0.5
+lr: 0.009439239435741228
+max_frames: 800
+nheads: 2
+num_layers: 3
+patience: 10
+project_to: 64
+sampling_rate: 3
+selected_features:
+- valence_arousal
+- OpenFace_pose
+- OpenFace_gaze
+- OpenFace_blink
+- OpenFace_au_r
+split_by: participant

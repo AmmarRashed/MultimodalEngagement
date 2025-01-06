@@ -1,0 +1,10 @@
+alpha: 1.2956173217177007
+aug_choice: 6
+batch_size: 64
+decay: 0.00287356565695494
+dropout: 0.16528988519711316
+hidden_size: 64
+lr: 0.0033507037657773474
+nheads: 4
+num_layers: 2
+project_to: 128

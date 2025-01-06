@@ -4,13 +4,13 @@ exec &> >(tee -a output.log)
 
 # Base directories
 SPLITS_BASE="../configs/splits"
-OUTPUT_BASE="../results/optimization/EMB"
+OUTPUT_BASE="../results/optimization/"
 
 # Function to check if fold is completed
 is_fold_completed() {
     local fold_dir="$1"
-    # Check if trial_39 exists (meaning all 40 trials are done)
-    if [ -d "$fold_dir/trial_39" ]; then
+    # Check if trial_149 exists (meaning all 40 trials are done)
+    if [ -d "$fold_dir/trial_149" ]; then
         return 0  # true in bash
     else
         return 1  # false in bash
@@ -28,7 +28,7 @@ for fold_dir in "$SPLITS_BASE"/fold_*; do
 
     # Skip if fold is completed
     if is_fold_completed "$output_dir"; then
-        echo "Fold $fold_num: All trials completed (trial_39 exists). Skipping..."
+        echo "Fold $fold_num: All trials completed (trial_149 exists). Skipping..."
         continue
     fi
 
@@ -44,13 +44,13 @@ for fold_dir in "$SPLITS_BASE"/fold_*; do
     done
 
     # Calculate remaining trials
-    remaining_trials=$((40 - (highest_trial + 1)))
+    remaining_trials=$((150 - (highest_trial + 1)))
 
     echo "Fold $fold_num: $((highest_trial + 1)) trials completed, running $remaining_trials more trials..."
 
     # Run optuna
     python optimize_hyperparams.py \
-        --base-config ../configs/training_configs.yml \
+        --base-config ../configs/base_config.yml \
         --paths-config ../configs/paths.json \
         --splits-dir "$fold_dir" \
         --output-dir "$output_dir" \

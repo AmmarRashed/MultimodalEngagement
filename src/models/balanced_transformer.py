@@ -1,7 +1,8 @@
+import math
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import math
 
 
 class BalancedTransformerClassifier(nn.Module):
@@ -92,14 +93,52 @@ class PositionalEncoding(nn.Module):
         return self.dropout(x)
 
 
+class OrdinalBCELoss(nn.Module):
+    def __init__(self, alpha=0.5, threshold=2, device='cuda', pos_weight=None, reduction='mean'):
+        super().__init__()
+        self.alpha = alpha
+        self.threshold = threshold
+        self.device = device
+        self.pos_weight = pos_weight
+        self.reduction = reduction
+
+        # Pre-compute binary targets for efficiency
+        self.binary_targets = torch.tensor([1 if i > threshold else 0
+                                            for i in range(5)]).float().to(device)
+
+    def forward(self, logits, targets):
+        # Convert ordinal targets to binary
+        binary_targets = self.binary_targets[targets.long()]
+
+        # BCE Loss
+        bce = F.binary_cross_entropy_with_logits(
+            logits,
+            binary_targets,
+            reduction='none',
+            pos_weight=self.pos_weight
+        )
+
+        # Ordinal penalty
+        normalized_targets = targets.float() / 4.0  # Scale to [0,1]
+        predicted_probs = torch.sigmoid(logits)
+        ordinal_penalty = F.mse_loss(
+            predicted_probs,
+            normalized_targets,
+            reduction='none'
+        )
+
+        loss = bce + self.alpha * ordinal_penalty
+        return loss.mean() if self.reduction == 'mean' else loss.sum() if self.reduction == 'sum' else loss
+
+
 class FocalLoss(nn.Module):
     def __init__(self, alpha=1, gamma=2):
         super().__init__()
         self.alpha = alpha
         self.gamma = gamma
 
-    def forward(self, inputs, targets):
-        bce_loss = F.binary_cross_entropy_with_logits(inputs, targets, reduction='none')
+    def forward(self, logits, targets):
+        bce_loss = F.binary_cross_entropy_with_logits(logits, targets, reduction='none')
         pt = torch.exp(-bce_loss)
         focal_loss = self.alpha * (1 - pt) ** self.gamma * bce_loss
         return focal_loss.mean()

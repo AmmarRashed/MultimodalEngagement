@@ -15,7 +15,7 @@ from tqdm import tqdm
 
 from dataloaders.webcam_features_dataset import WebcamFeaturesDataset, collate_fn
 from models.attentive_sequential_classifier import AttentiveSequentialClassifier
-from models.balanced_transformer import BalancedTransformerClassifier, FocalLoss
+from models.balanced_transformer import BalancedTransformerClassifier, FocalLoss, OrdinalBCELoss
 
 
 def read_arguments_from_yaml(yaml_file):
@@ -63,6 +63,8 @@ class EvaluationRun(object):
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.n_estimators = self.configs.get('n_estimators', 1)
         self.log_text('device', str(self.device))
+        self.binary_targets = torch.tensor([1 if i > 2 else 0
+                      for i in range(5)]).float().to(self.device)
 
     def run(self):
         self.load_data()
@@ -78,7 +80,7 @@ class EvaluationRun(object):
             if config is None:
                 config = self.configs
             return self.load_dataset(configs=config,
-                                     data_splits=self.data_splits,
+                                     splits_df=self.data_splits,
                                      split=split,
                                      targets=self.targets)
 
@@ -134,19 +136,19 @@ class EvaluationRun(object):
         self.log_line[tag] += 1
 
     @staticmethod
-    def load_dataset(configs, data_splits, split, targets=["engagement"]):
+    def load_dataset(configs, splits_df, split, targets=["engagement"]):
         kwargs = dict(root_dir=configs['root'],
-                      label_mapper=configs['labels_mapper'],
+                      labels_mapper=configs.get('labels_mapper'),
                       sampling_rate=configs['sampling_rate'],
                       max_frames=configs['max_frames'],
                       selected_features=configs['selected_features'],
                       targets=targets)
         if configs['split_by'] == "participant":
             kwargs["selected_participants"] = set(
-                data_splits[data_splits.Split == split].ParticipantId.astype(str))
+                splits_df[splits_df.Split == split].ParticipantId.astype(str))
         else:
             kwargs["selected_sessions"] = set(
-                data_splits[data_splits.Split == split].SessionId.astype(str))
+                splits_df[splits_df.Split == split].SessionId.astype(str))
         dataset = WebcamFeaturesDataset(**kwargs)
         dataset.set_mirrored_data_dir(configs.get('mirrored_root', None))
         return dataset
@@ -191,6 +193,15 @@ class EvaluationRun(object):
                     BCEWithLogitsLoss(
                         pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device) if self.configs.get(
                             "class_weights", True) else None)
+                    for cw in self.class_weights]
+            elif loss_type == "bce_ordinal":
+                self.criterions = [
+                    OrdinalBCELoss(
+                        pos_weight=torch.tensor(cw[1] / cw[0], dtype=torch.float32).to(self.device) if self.configs.get(
+                            "class_weights", True) else None,
+                        threshold=2,
+                        alpha=torch.tensor(self.configs.get("alpha", 0.5))
+                    )
                     for cw in self.class_weights]
         else:
             self.criterions = [nn.CrossEntropyLoss(
@@ -332,6 +343,10 @@ class EvaluationRun(object):
                     else:
                         y_pred = yhat[index].argmax(dim=1).cpu().numpy().astype(int)
                     y_true = y_true[index]
+
+                    # binarize labels
+                    if self.configs.get("labels_mapper") is None:
+                        y_true = self.binary_targets[y_true].cpu().numpy().astype(int)
 
                     result[target]['y_pred'].extend(y_pred)
                     result[target]['y_true'].extend(y_true)

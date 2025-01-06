@@ -1,0 +1,23 @@
+lr: 0.00005
+decay: 0.001
+patience: 10
+batch_size: 64
+project_to: 64
+epochs: 100
+hidden_size: 32
+num_layers: 1
+dropout: 0.3
+nheads: 2
+sampling_rate: 3
+max_frames: 800
+split_by: 'participant'
+class_weights: true
+selected_features:
+  - "valence_arousal"
+  - "OpenFace_pose"
+  - "OpenFace_gaze"
+  - "OpenFace_blink"
+  - "OpenFace_au_r"
+augmentations:
+  - [ "mirror", false ]
+  - [ "shift", true ]

@@ -14,7 +14,7 @@ class WebcamFeaturesDataset(FeaturesDataset):
 
     def __init__(self, root_dir, selected_participants=None, selected_sessions=None,
                  max_frames=None, sampling_rate: Union[dict, int] = 3,
-                 label_mapper=None,
+                 labels_mapper=None,
                  selected_features=["expression", "OpenFace_pose", "OpenFace_gaze", "OpenFace_blink"],
                  scale_by=(0, 1), targets=["engagement"],
                  unablated_feature_indices=None
@@ -25,7 +25,7 @@ class WebcamFeaturesDataset(FeaturesDataset):
             selected_participants:
             max_frames:
             sampling_rate:
-            label_mapper:
+            labels_mapper:
             selected_features:
                 available options:
                     "mirror" to include mirrored samples
@@ -44,7 +44,7 @@ class WebcamFeaturesDataset(FeaturesDataset):
         else:
             self.sampling_rate = sampling_rate
         self.sampling_rate = sampling_rate
-        self.label_mapper = label_mapper
+        self.labels_mapper = labels_mapper
         self.selected_features = selected_features
         self.mirrored_data_dir = None
         self.augmentations = None
@@ -59,8 +59,8 @@ class WebcamFeaturesDataset(FeaturesDataset):
         self.max_frames = max_frames
 
         self.labels = self.get_all_labels()
-        if self.label_mapper is not None:
-            self.num_classes = len(set(self.label_mapper.values()))
+        if self.labels_mapper is not None:
+            self.num_classes = len(set(self.labels_mapper.values()))
         else:
             self.num_classes = len(set([l[0] for l in self.labels if l is not None]))
 
@@ -183,8 +183,8 @@ class WebcamFeaturesDataset(FeaturesDataset):
         y = []
         for target in self.targets:
             l = int(eval(target))
-            if self.label_mapper is not None:
-                l = self.label_mapper.get(l, -1)
+            if self.labels_mapper is not None:
+                l = self.labels_mapper.get(l, -1)
             y.append(l)
         y = np.array(y)
         take_participant = data_split_filter(participant_id, self.selected_participants)

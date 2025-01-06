@@ -1,5 +1,4 @@
 # optimize_hyperparams.py
-
 import argparse
 import json
 import subprocess
@@ -11,6 +10,9 @@ from typing import Optional
 import optuna
 import pandas as pd
 import yaml
+from sklearn.metrics import f1_score
+
+from experiments.ensemble_evaluation import EnsembleEvaluation
 
 
 def generate_augmentation_options():
@@ -44,14 +46,14 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
         'hidden_size': trial.suggest_categorical('hidden_size', [32, 64, 128]),
         'num_layers': trial.suggest_int('num_layers', 1, 3),
         'dropout': trial.suggest_float('dropout', .1, 0.7),
-        'loss': 'bce',
-        'class_weights': trial.suggest_categorical('class_weights', [False, True])
+        'loss': 'bce_ordinal',
+        'alpha': trial.suggest_float('alpha', .1, 1.5),
+        'class_weights': True,  # trial.suggest_categorical('class_weights', [False, True])
         # 'gamma': trial.suggest_int('gamma', 2, 5)
         # 'augmentations': [
         #     ["mirror", trial.suggest_categorical('mirror_aug', [True, False])],
         #     ["shift", trial.suggest_categorical('shift_aug', [True, False])]]
     }
-
     combinations = generate_augmentation_options()
     # Let Optuna choose one combination
     aug_choice = trial.suggest_categorical('aug_choice', list(range(len(combinations))))
@@ -63,50 +65,17 @@ def suggest_hyperparameters(trial: optuna.Trial) -> Dict:
         del params["augmentations"]
 
     # Feature groups to consider
-    feature_groups = [
-        "embedding",
-        # "valence_arousal",
+    emonet_features_options = [["embedding"], ["valence_arousal"], ["embedding", "valence_arousal"]]
+    # choice = trial.suggest_categorical("emonet_features", [0, 1, 2])
+    choice = 1
+    feature_groups = emonet_features_options[choice] + [
         "OpenFace_pose",
         "OpenFace_gaze",
         "OpenFace_blink",
         "OpenFace_au_r"
     ]
-
-    # Add feature selection parameters
-    # selected_features = []
-    # for feature in feature_groups:
-    #     if trial.suggest_categorical(f'use_{feature}', [True, False]):
-    #         selected_features.append(feature)
-    #
-    # # Ensure at least one feature is selected
-    # if not selected_features:
-    #     selected_features = [feature_groups[0]]
-    #
-    # params['selected_features'] = selected_features
     params['selected_features'] = feature_groups
     return params
-
-
-# def suggest_hyperparameters(trial):
-#     return {'augmentations': [['mirror', False], ['shift', False]],
-#             'batch_size': 64,
-#             'decay': 0.00017939535459889801,
-#             'dropout': 0.234981112875847,
-#             'epochs': 100,
-#             'hidden_size': 64,
-#             'lr': 0.00032956714584645027,
-#             'max_frames': 800,
-#             'nheads': 4,
-#             'num_layers': 1,
-#             'patience': 10,
-#             'project_to': 32,
-#             'sampling_rate': 3,
-#             'selected_features': ['valence_arousal',
-#                                   'OpenFace_pose',
-#                                   'OpenFace_gaze',
-#                                   'OpenFace_blink',
-#                                   'OpenFace_au_r'],
-#             'split_by': 'participant'}
 
 
 def create_trial_config(base_config: Dict, trial_params: Dict, trial_dir: Path) -> Path:
@@ -158,7 +127,35 @@ def run_fold_training(trial_dir: Path, splits_dir: Path, paths_config: Path,
     if process.returncode != 0:
         print(f"Warning: Some folds may have failed. stderr: {process.stderr}")
 
-    # Check if we have any results at all
+    paths_dict["configPath"] = trial_dir / "config.yml"
+    paths_dict["splits_dir"] = splits_dir
+    return paths_dict
+
+
+def evaluate_ensemble(paths_dict):
+    eval_object = EnsembleEvaluation(
+        data_root=Path(paths_dict["FeaturesRoot"]),
+        models_root=Path(paths_dict["TrainedModels"]),
+        config_path=Path(paths_dict["configPath"]),
+        splits_root=Path(paths_dict["splits_dir"]),
+        eval_split="holdout"
+    )
+    ensemble_preds = eval_object.generate_ensemble_predictions()
+    return f1_score(ensemble_preds.y_true_binary, (ensemble_preds.soft > 0.5).astype(int), average="macro")
+
+
+def calculate_model_size_tier(params):
+    tier = 0
+    tier += params["batch_size"] == 128
+    tier += (params["nheads"] == 4) / 2
+    tier += params["project_to"] == 128
+    tier += params["hidden_size"] == 128
+    tier += (params["num_layers"] == 3) / 2
+    return tier
+
+
+def get_avg_validation_f1(trial_models_dir):
+    trial_models_dir = Path(trial_models_dir)
     result_files = list(trial_models_dir.glob("*val.csv"))
     if not result_files:
         raise RuntimeError("No validation results found")
@@ -186,11 +183,20 @@ def objective(trial: optuna.Trial, base_config: Dict, splits_dir: Path, paths_co
 
     # Run training
     try:
-        macro_f1 = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=3)
-        return macro_f1
+        model_size_tier = calculate_model_size_tier(trial_params)
+        if model_size_tier < 1:
+            num_jobs = 4
+        elif model_size_tier <= 2:
+            num_jobs = 3
+        else:
+            num_jobs = 2
+        paths_dict = run_fold_training(trial_dir, splits_dir, paths_config, num_jobs=num_jobs)
+        macro_f1 = get_avg_validation_f1(paths_dict["TrainedModels"])
+        # macro_ensemble_f1 = evaluate_ensemble(paths_dict)
     except Exception as e:
         print(optuna.exceptions.TrialPruned(f"Trial failed due to: {type(e)}: {str(e)}"))
         return
+    return macro_f1
 
 
 def main():
@@ -244,7 +250,7 @@ if __name__ == "__main__":
     Example usage:
     
     python optimize_hyperparams.py \
-    --base-config ../configs/training_configs.yml \
+    --base-config ../configs/base_config.yml \
     --paths-config ../configs/paths.json \
     --splits-dir ../configs/splits/fold_0 \
     --output-dir ../results/optimization/fold_0 \

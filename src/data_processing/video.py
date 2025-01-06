@@ -30,10 +30,11 @@ def get_video_creation_datetime(path):
     return creation_datetime
 
 
-def extract_clip(video, session_info, creation_datetime):
+def extract_clip(video, session_info, creation_datetime, trim_start=2, trim_end=2):
     start_time, end_time = timestamps_to_time_offsets(
         session_info.start_ts, session_info.end_ts, creation_datetime)
-    clip = video.subclip(start_time + 2, end_time - 2)  # the +2 and -2 accounts for the delay for logging the end ts.
+    # the +2 and -2 accounts for the delay for logging the end ts.
+    clip = video.subclip(start_time + trim_start, end_time - trim_end)
     return clip
 
 

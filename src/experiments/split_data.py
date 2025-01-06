@@ -32,13 +32,30 @@ def format_split(df, split):
     return df[["ParticipantId"]].drop_duplicates().assign(Split=split)
 
 
-def generate_inner_folds(dev_df: pd.DataFrame, n_val_splits=7, random_state=42):
+def holdout_a_set(data: pd.DataFrame, holdout_set, tag="holdout"):
+    holdout_set = set(holdout_set)
+    mask = data.ParticipantId.isin(holdout_set)
+    holdout_df = format_split(data[mask], tag)
+    new_data = data[~mask]
+    return new_data, holdout_df
+
+
+def generate_inner_folds(dev_df: pd.DataFrame, n_val_splits=7, random_state=42, apply_holdout=False):
     val_sgkf = StratifiedGroupKFold(n_splits=n_val_splits, shuffle=True, random_state=random_state)
+    holdout_df = None
+    if apply_holdout:
+        for train_index, val_index in val_sgkf.split(dev_df, dev_df.Label, dev_df.ParticipantId):
+            holdout_set = set(dev_df.iloc[val_index].ParticipantId.unique())
+            dev_df, holdout_df = holdout_a_set(dev_df, holdout_set, tag="holdout")
+            break
     inner_folds = []
     for train_index, val_index in val_sgkf.split(dev_df, dev_df.Label, dev_df.ParticipantId):
         train_df = format_split(dev_df.iloc[train_index], "train")
         val_df = format_split(dev_df.iloc[val_index], "validation")
-        inner_folds.append(pd.concat((train_df, val_df), ignore_index=True))
+        result = [train_df, val_df]
+        if apply_holdout:
+            result.append(holdout_df)
+        inner_folds.append(pd.concat(result, ignore_index=True))
     return inner_folds
 
 
@@ -50,15 +67,13 @@ def save_inner_folds(inner_folds: list, root: Path, test_df=None):
 
 
 def generate_splits(participant_data: pd.DataFrame, out_root: Path, n_test_splits=7, n_val_splits=7, random_state=42,
-                    holdout_test_set=None
+                    holdout_test_set: set = None, holdout_val: bool = False
                     ):
     if holdout_test_set:
-        n_test_splits -= 1
-        mask = participant_data.ParticipantId.isin(holdout_test_set)
-        test_df = format_split(participant_data[mask], "test")
-        participant_data = participant_data[~mask]
+        participant_data, test_df = holdout_a_set(participant_data, holdout_test_set, tag="test")
+        inner_folds = generate_inner_folds(participant_data, n_val_splits, random_state, holdout_val)
 
-        inner_folds = generate_inner_folds(participant_data, n_val_splits, random_state)
+        n_test_splits -= 1
         os.makedirs(out_root / f"fold_{n_test_splits}#HO", exist_ok=True)
         save_inner_folds(inner_folds, out_root / f"fold_{n_test_splits}#HO", test_df=test_df)
 
@@ -70,7 +85,7 @@ def generate_splits(participant_data: pd.DataFrame, out_root: Path, n_test_split
         test_df = format_split(participant_data.iloc[test_index], "test")
         dev_df = participant_data.iloc[dev_index]
 
-        inner_folds = generate_inner_folds(dev_df, n_val_splits, random_state)
+        inner_folds = generate_inner_folds(dev_df, n_val_splits, random_state, holdout_val)
         save_inner_folds(inner_folds, out_root / f"fold_{i}", test_df=test_df)
 
 
@@ -86,6 +101,8 @@ def main():
                         help='Number of validation splits')
     parser.add_argument('--holdout_test_set', nargs='+',
                         help='Participants to use as test set in one outer fold')
+    parser.add_argument("--holdout_val", action="store_true", default=False,
+                        help="Holdout one validation set for ensemble evaluation")
     parser.add_argument('--random_state', type=int, default=42,
                         help='Random seed for reproducibility')
 
@@ -97,7 +114,8 @@ def main():
         n_test_splits=args.n_test_splits,
         n_val_splits=args.n_val_splits,
         random_state=args.random_state,
-        holdout_test_set=args.holdout_test_set
+        holdout_test_set=args.holdout_test_set,
+        holdout_val=args.holdout_val
     )
 
 

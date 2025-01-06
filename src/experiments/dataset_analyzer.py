@@ -27,13 +27,13 @@ class DatasetAnalyzer:
                 filename_parts = video_file.stem.split('_')
                 label = int(filename_parts[2])
 
-                if label != 2:  # Ignore neutral class
-                    binary_label = 1 if label > 2 else 0
-                    data.append({
-                        'ParticipantId': participant_id,  # Keep as string
-                        'VideoId': filename_parts[1],
-                        'Label': binary_label
-                    })
+                # if label != 2:  # Ignore neutral class
+                binary_label = 1 if label > 2 else 0
+                data.append({
+                    'ParticipantId': participant_id,  # Keep as string
+                    'VideoId': filename_parts[1],
+                    'Label': binary_label
+                })
 
         return pd.DataFrame(data)
 
