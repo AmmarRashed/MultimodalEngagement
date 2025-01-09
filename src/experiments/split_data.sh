@@ -1,5 +1,5 @@
 python split_data.py \
-      --root_dir "/media/ammar/New Volume/Engagement Data/Features" \
+      --root_dir "../../data/Dataset/Samples" \
       --output_dir ../../configs/splits \
       --holdout_test_set 514 521 297 138 314 \
       --n_test_splits 7 \

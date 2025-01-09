@@ -28,7 +28,7 @@ class Paths:
             raise AttributeError(f"No path found for '{name}'")
 
 
-def combine_avg_std_tables_latex(avg_df, std_df, stack=False):
+def combine_avg_std_tables_latex(avg_df, std_df, stack=False, low_col="0", high_col="1"):
     print(f"Accuracy: {avg_df['accuracy'].iloc[0]} ± {std_df['accuracy'].iloc[0]}")
     if "roc_auc" in avg_df:
         print(f"ROC-AUC: {avg_df['roc_auc'].iloc[0]} ± {std_df['roc_auc'].iloc[0]}")
@@ -36,7 +36,7 @@ def combine_avg_std_tables_latex(avg_df, std_df, stack=False):
     for k in avg_df:
         new_df[k] = avg_df[k].round(2).astype(str) + u" \u00B1 " + std_df[k].round(2).astype(str)
     new_df = pd.DataFrame(new_df).loc[["precision", "recall", "f1-score", "support"]]
-    new_df = new_df[["0", "1", "macro avg"]].rename(columns={"0": "Low", "1": "High", "macro avg": "Avg."})
+    new_df = new_df[[low_col, high_col, "macro avg"]].rename(columns={low_col: "Low", high_col: "High", "macro avg": "Avg."})
     if stack:
         return new_df.transpose().stack().to_frame().transpose()
     return new_df

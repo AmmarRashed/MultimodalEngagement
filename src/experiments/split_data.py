@@ -14,7 +14,7 @@ def get_participant_data(root_dir):
         if not participant_dir.is_dir():
             continue
         participant_id = participant_dir.name
-        for video_file in participant_dir.glob("*.npz"):
+        for video_file in participant_dir.glob("OBS/*.mp4"):
             filename_parts = video_file.stem.split("_")
             label = int(filename_parts[2])
             # if label != 2:  # Ignore neutral class
@@ -74,8 +74,8 @@ def generate_splits(participant_data: pd.DataFrame, out_root: Path, n_test_split
         inner_folds = generate_inner_folds(participant_data, n_val_splits, random_state, holdout_val)
 
         n_test_splits -= 1
-        os.makedirs(out_root / f"fold_{n_test_splits}#HO", exist_ok=True)
-        save_inner_folds(inner_folds, out_root / f"fold_{n_test_splits}#HO", test_df=test_df)
+        os.makedirs(out_root / f"fold_{n_test_splits}#HP", exist_ok=True)
+        save_inner_folds(inner_folds, out_root / f"fold_{n_test_splits}#HP", test_df=test_df)
 
     test_sgkf = StratifiedGroupKFold(n_splits=n_test_splits, shuffle=True, random_state=random_state)
 
